@@ -1976,7 +1976,10 @@
   function onValue(event) {
     var ch = event.target, v = ch.value;
     log('data from ' + shortId(ch.uuid) + ': ' + toHex(v));
-    if (ch.uuid !== READING_CHAR || v.byteLength < 4) return;
+    var cu = String(ch.uuid || '').toLowerCase();       // some browsers (Bluefy on iPad) report the id in capitals
+    if (cu.length === 4 || cu.length === 8) cu = ('00000000' + cu).slice(-8) + '-0000-1000-8000-00805f9b34fb';
+    if (cu !== READING_CHAR) { log('  not the reading channel, skipped'); return; }
+    if (v.byteLength < 4) { log('  too short to be a reading, skipped'); return; }
     var m = v.getFloat32(0, true);
     if (!isFinite(m) || m <= 0 || m > 200) { log('  ignored (not a plausible distance)'); return; }
     var feet = m * M_TO_FT;
