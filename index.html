@@ -521,6 +521,11 @@
         <span class="caption" id="cutInfo" style="flex:1 1 100%"></span>
       </div>
       <details id="layoutRow" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--line)"><summary>Install layout and border</summary>
+          <div class="row" style="gap:6px;margin-top:8px">
+            <span class="caption">Show</span>
+            <button id="pvInstall" type="button">Installer layout</button>
+            <button id="pvClient" type="button">Client view</button>
+          </div>
         <div class="row" style="margin-top:8px">
           <span class="caption">Install layout</span>
           <select id="layoutType" aria-label="Install layout">
@@ -538,11 +543,6 @@
         </div>
         <div class="caption" id="layoutHelp" style="margin-top:6px"></div>
         <div id="patRow" class="hidden" style="margin-top:8px">
-          <div class="row" style="gap:6px;margin-bottom:6px">
-            <span class="caption">Show</span>
-            <button id="pvInstall" type="button">Installer layout</button>
-            <button id="pvClient" type="button">Client view</button>
-          </div>
           <div class="row" style="gap:6px">
             <span class="caption" id="patLLabel">Piece length (in)</span><input id="patL" type="text" autocomplete="off" aria-label="Piece length in inches" style="width:80px">
             <span class="caption" id="patWLabel">width (in)</span><input id="patW" type="text" autocomplete="off" aria-label="Piece width in inches" style="width:80px">
@@ -1160,7 +1160,16 @@
   // pattern direction (layout angle; default the long side). Pieces are generated in pattern coordinates (a = along, b = across).
   function isPattern(t) { return t === 'herringbone' || t === 'chevron' || t === 'parquet'; }
   var PAT_DEF = { herringbone: [18, 3], chevron: [18, 3], parquet: [12, 12] };
-  function patDims(L) { var d = PAT_DEF[L.type] || [12, 12]; return { l: L.pieceL || d[0], w: L.pieceW || d[1] }; }
+  function roomOfLayout(L) { var hit = null; (levels || []).forEach(function (lv) { (lv.rooms || []).forEach(function (r) { if (r.layout === L) hit = r; }); }); if (!hit) (rooms || []).forEach(function (r) { if (r.layout === L) hit = r; }); return hit; }
+  function pieceLenOf(p) {                               // board length a pattern product names: 2 1/4" x 18", 3x18, 24 inch long
+    var n = (p.sku || '').toLowerCase(), m = n.match(/x\s*(\d+(?:\.\d+)?)\s*(?:"|\u201d|inch|in\b)?/) || n.match(/(\d+(?:\.\d+)?)\s*inch long/);
+    var v = m ? parseFloat(m[1]) : null; return v && v >= 6 && v <= 60 ? v : null;
+  }
+  function patDims(L) {                                  // typed sizes win; then the field flooring's width and named length; then the pattern default
+    var d = PAT_DEF[L.type] || [12, 12], r = roomOfLayout(L), fp = r ? fieldFloor(r) : null, l = null, w = null;
+    if (fp && L.type !== 'parquet') { w = fp.width || null; l = pieceLenOf(fp); }
+    return { l: L.pieceL || l || d[0], w: L.pieceW || w || d[1], fromProduct: !!fp && L.type !== 'parquet' && (!L.pieceL || !L.pieceW) };
+  }
   function fmtIn(x) { return formatFeetInches(x / 12).replace(/^0' /, ''); }
   function fieldPoly(r, at) {                            // room corners moved in by the border width (or by "at") on the walls the border runs
     var cs = cornersOf(r), n = cs.length, bi = borderInfo(r), b = bi ? (at === undefined ? r.layout.border.width : at) : 0, lines = [];
@@ -1409,6 +1418,48 @@
       out.text.push('From that mark, mark every ' + fmtIn(P.info.pitch * 12) + ' along the centerline.');
     }
     return out;
+  }
+  function rng(seed) { var a = seed >>> 0; return function () { a = (a + 0x6D2B79F5) >>> 0; var t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  function boardRows(r, fp) {                            // rows at the board width; end joints at random lengths, kept 6" or more from the row before
+    var L = r.layout, t = L.angle * Math.PI / 180, u = { x: Math.cos(t), y: Math.sin(t) }, v = { x: -u.y, y: u.x };
+    var F = borderInfo(r) ? fieldPoly(r) : outlinePoints(r), C0 = centroid(F), a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    F.forEach(function (q) { var a = (q.x - C0.x) * u.x + (q.y - C0.y) * u.y, b = (q.x - C0.x) * v.x + (q.y - C0.y) * v.y; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); });
+    var w = (fp.width || 3.25) / 12, maxL = Math.min(96, fp.maxLen && fp.maxLen > 12 ? fp.maxLen : 84) / 12, minL = 1, gap = 0.5;
+    var R = rng(r.id * 7919 + Math.round(w * 1000)), rows = [], prev = [];
+    for (var b = b0; b < b1 + 1e-9; b += w) {
+      var joints = [], a = a0 - R() * maxL;              // start each row part-way into a board
+      while (a < a1) {
+        var len = minL + R() * (maxL - minL), j = a + len, tries = 0;
+        while (prev.some(function (p) { return Math.abs(p - j) < gap; }) && tries++ < 8) j += gap * (0.6 + R());
+        if (j < a1) joints.push(j); a = j;
+      }
+      rows.push({ b: b, joints: joints }); prev = joints;
+    }
+    return { u: u, v: v, C0: C0, a0: a0, a1: a1, w: w, rows: rows };
+  }
+  function drawBoards(ctx, r, C, ring) {
+    var fp = fieldFloor(r), B = boardRows(r, fp), client = patView === 'client';
+    function P(a, b) { return toScreen({ x: B.C0.x + B.u.x * a + B.v.x * b, y: B.C0.y + B.u.y * a + B.v.y * b }); }
+    var pxW = B.w * view.sc;
+    ctx.save(); pathOf(ctx, borderInfo(r) && fieldOk(r, fieldPoly(r)) ? fieldPoly(r) : ring, true); ctx.clip();
+    holesOf(r).forEach(function (R0) { clipOutRect(ctx, R0); });
+    var base = SPECIES_HEX[fp.species] || WOOD.a, R = rng(r.id * 31 + 7);
+    B.rows.forEach(function (row) {
+      var b0 = row.b, b1 = row.b + B.w;
+      if (client) {                                      // each board its own slightly different tone
+        var cuts = [B.a0 - 10].concat(row.joints).concat([B.a1 + 10]);
+        for (var k = 0; k < cuts.length - 1; k++) {
+          var q1 = P(cuts[k], b0), q2 = P(cuts[k + 1], b0), q3 = P(cuts[k + 1], b1), q4 = P(cuts[k], b1);
+          ctx.beginPath(); ctx.moveTo(q1.x, q1.y); ctx.lineTo(q2.x, q2.y); ctx.lineTo(q3.x, q3.y); ctx.lineTo(q4.x, q4.y); ctx.closePath();
+          ctx.fillStyle = shade(base, 0.9 + R() * 0.18); ctx.fill();
+        }
+      }
+      ctx.strokeStyle = client ? WOOD.line : C.muted; ctx.globalAlpha = client ? 0.8 : 0.35; ctx.lineWidth = client ? 0.8 : 1;
+      var s0 = P(B.a0 - 10, b0), s1 = P(B.a1 + 10, b0); ctx.beginPath(); ctx.moveTo(s0.x, s0.y); ctx.lineTo(s1.x, s1.y); ctx.stroke();
+      if (pxW >= 3) row.joints.forEach(function (j) { var e0 = P(j, b0), e1 = P(j, b1); ctx.beginPath(); ctx.moveTo(e0.x, e0.y); ctx.lineTo(e1.x, e1.y); ctx.stroke(); });
+      ctx.globalAlpha = 1;
+    });
+    ctx.restore();
   }
   function startFromWalls(r, P) {                        // only for square-on layouts, where a tape from the wall makes sense
     var t = P.ang * Math.PI / 180; if (!(Math.abs(Math.sin(t)) < 1e-6 || Math.abs(Math.cos(t)) < 1e-6)) return null;
@@ -2022,7 +2073,7 @@
     var list = allWalls(r), pts = planPoints(r), real = realPlanPoints(r), n = r.pts ? list.length : r.walls.length, ring = outlinePoints(r);
 
     if (r.closed && pts.length >= 3) {
-      var tint = patView === 'client' ? roomWood(r, 'field') : null;   // client view: the room in its flooring's color
+      var tint = patView === 'client' && !(r.layout && r.layout.angle !== null && !isPattern(r.layout.type)) ? roomWood(r, 'field') : null;   // client view: the room in its flooring's color
       pathOf(ctx, ring, true); ctx.globalAlpha = tint ? 0.85 : 0.24; ctx.fillStyle = tint || r.color; ctx.fill(); ctx.globalAlpha = 1;
     }
     if (isSel) {                                         // selection halo
@@ -2087,6 +2138,12 @@
       }
     }
     if (r.closed && r.layout && isPattern(r.layout.type)) drawPattern(ctx, r, C, ring);
+    else if (r.closed && r.layout && r.layout.angle !== null && fieldFloor(r)) drawBoards(ctx, r, C, ring);
+    if (patView === 'client' && r.closed && pts.length >= 3 && ((r.layout && isPattern(r.layout.type)) || (r.layout && r.layout.angle !== null && fieldFloor(r)))) {   // client view: the name stays readable over the wood
+      var cl = toScreen(centroid(pts)); ctx.save(); ctx.font = '600 14px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      var tw2 = ctx.measureText(r.name).width; ctx.globalAlpha = 0.85; ctx.fillStyle = C.card; ctx.fillRect(cl.x - tw2 / 2 - 8, cl.y - 12, tw2 + 16, 24); ctx.globalAlpha = 1;
+      ctx.fillStyle = C.text; ctx.fillText(r.name, cl.x, cl.y); ctx.restore(); drawScopeBadge(ctx, r, cl.x - tw2 / 2 - 20, cl.y, C);
+    }
     else if (r.closed && r.layout && r.layout.angle !== null) {    // faint board lines at the chosen direction
       var th = r.layout.angle * Math.PI / 180, ux = Math.cos(th), uy = -Math.sin(th), px = -uy, py = ux;
       var cc0 = toScreen(centroid(pts)), R0 = 2000;
@@ -2804,7 +2861,7 @@
               dots: r.dots.map(function (d) { return { e: d.e, d: d.d }; }),
               openings: (r.openings || []).map(function (o) { return { e: o.e, d: o.d, w: o.w, kind: o.kind, door: o.door }; }),
               transitions: r.trans, vents: r.vents,
-              products: (r.products || []).map(function (ln) { return { sku: ln.sku, part: ln.part, manual: !!ln.manual, qty: ln.qty, src: ln.src || null, waste: ln.waste, lo: ln.lo, hi: ln.hi, stage: ln.stage || null, snap: ln.snap }; }), template: r.tpl || null
+              products: (r.products || []).map(function (ln) { return { sku: ln.sku, part: ln.part, manual: !!ln.manual, qty: ln.qty, src: ln.src || null, waste: ln.waste, lo: ln.lo, hi: ln.hi, stage: ln.stage || null, link: ln.link || null, snap: ln.snap }; }), template: r.tpl || null, no_auto_install: !!r.noAutoInstall, no_auto_pattern: !!r.noAutoPattern
             };
           })
         };
@@ -2867,11 +2924,11 @@
           openings: (R.openings || []).filter(function (o) { return o && Number.isInteger(o.e) && o.e >= 0 && fin(o.d) && fin(o.w) && o.w > 0; })
             .map(function (o) { return { e: o.e, d: o.d, w: o.w, kind: o.kind === 'opening' ? 'opening' : 'door', door: DOOR_TYPES.indexOf(o.door) >= 0 ? o.door : 'standard' }; }),
           trans: Number.isInteger(R.transitions) && R.transitions >= 0 ? R.transitions : null, vents: Number.isInteger(R.vents) && R.vents >= 0 ? R.vents : null,
-          tpl: typeof R.template === 'string' ? R.template.slice(0, 80) : null,
+          tpl: typeof R.template === 'string' ? R.template.slice(0, 80) : null, noAutoInstall: !!R.no_auto_install, noAutoPattern: !!R.no_auto_pattern,
           products: (Array.isArray(R.products) ? R.products : []).filter(function (ln) { return ln && typeof ln.sku === 'string'; }).map(function (ln) {
             return { sku: ln.sku.slice(0, 200), part: ['room', 'field', 'border'].indexOf(ln.part) >= 0 ? ln.part : 'room', manual: !!ln.manual, qty: fin(ln.qty) ? ln.qty : 0,
               waste: fin(ln.waste) ? ln.waste : null, lo: fin(ln.lo) ? ln.lo : 0, hi: fin(ln.hi) ? ln.hi : 0,
-              src: typeof ln.src === 'string' && /^(doors(:(standard|solid core|bifold))?|trans|vents)$/.test(ln.src) ? ln.src : null, stage: typeof ln.stage === 'string' && STAGE_NAME[ln.stage] ? ln.stage : null, snap: ln.snap && typeof ln.snap === 'object' && typeof ln.snap.sku === 'string' ? ln.snap : null };
+              src: typeof ln.src === 'string' && /^(doors(:(standard|solid core|bifold))?|trans|vents)$/.test(ln.src) ? ln.src : null, stage: typeof ln.stage === 'string' && STAGE_NAME[ln.stage] ? ln.stage : null, link: ln.link === 'install' || ln.link === 'pattern' ? ln.link : null, snap: ln.snap && typeof ln.snap === 'object' && typeof ln.snap.sku === 'string' ? ln.snap : null };
           })
         });
       });
@@ -3938,9 +3995,9 @@
   try { var cs0 = localStorage.getItem('aahCatalog'); if (cs0) { var cj0 = JSON.parse(cs0); catLoad(cj0.items || [], cj0.info); } } catch (e) { /* no saved catalog */ }
   function catSave() { try { localStorage.setItem('aahCatalog', JSON.stringify({ items: CAT, info: CATINFO })); return true; } catch (e) { return false; } }
   function prodOf(ln) { return CATMAP[ln.sku] || ln.snap || null; }   // the line keeps a copy, so a plan opens with its prices even without the catalog
-  function snapOf(p) { var s = {}; ['sku', 'sheet', 'path', 'unit', 'sell', 'cost', 'upb', 'box', 'width', 'species', 'construction', 'finish', 'category', 'hourly', 'pending', 'note', 'pendingName', 'laborPart', 'desc'].forEach(function (k) { if (p[k] !== undefined) s[k] = p[k]; }); return s; }
+  function snapOf(p) { var s = {}; ['sku', 'sheet', 'path', 'unit', 'sell', 'cost', 'upb', 'box', 'width', 'minLen', 'maxLen', 'species', 'construction', 'finish', 'category', 'hourly', 'pending', 'note', 'pendingName', 'laborPart', 'desc'].forEach(function (k) { if (p[k] !== undefined) s[k] = p[k]; }); return s; }
   function isFlooring(p) { return !!p && p.sheet === 'Wood' && p.unit === 'SF'; }
-  var SPECIES_HEX = { 'Red oak': '#c28b5c', 'White oak': '#c8ab80', 'Maple': '#e2c896', 'Hickory': '#b88a5a', 'Ash': '#d6c19c', 'Walnut': '#6a4630', 'Cherry': '#a3613b',
+  var SPECIES_HEX = { 'Red oak': '#c28b5c', 'White oak': '#d9c6a3', 'Maple': '#efe1c3', 'Hickory': '#b88a5a', 'Ash': '#d6c19c', 'Walnut': '#6a4630', 'Cherry': '#a3613b',
     'Jatoba (Brazilian cherry)': '#8e402a', 'Pine': '#d8ad6a', 'Douglas fir': '#c98c55', 'Bamboo': '#cfae84', 'Birch': '#e0c79c', 'Beech': '#d3a476', 'Ipe': '#5b3d2a' };
   function shade(hex, k) { var n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255; function c(v) { return Math.max(0, Math.min(255, Math.round(v * k))); } return '#' + ((1 << 24) + (c(r) << 16) + (c(g) << 8) + c(b)).toString(16).slice(1); }
   function roomWood(r, part) {                           // the species color of the flooring on part of a room (indicative only)
@@ -4012,6 +4069,7 @@
   function quoteOf() {                                   // the whole job: lines by level and room, flooring rounded to whole boxes once
     saveLevelState();
     var Q = { levels: [], floors: {}, mat: 0, lab: 0, hourLo: 0, hourHi: 0, cost: 0, warns: [], lines: [] };
+    levels.forEach(function (lv) { allRoomsOf(lv).forEach(syncLinks); });
     levels.forEach(function (lv) {
       var L = { name: lv.name, rooms: [], total: 0 };
       allRoomsOf(lv).forEach(function (r) {
@@ -4084,6 +4142,29 @@
     if (/protect|clean|waste removal|dump/.test(pa + ' ' + s)) return 'cleanup';
     if (/freight|delivery|administration|minimum|fee|shipping/.test(pa + ' ' + s)) return 'fees';
     return 'other';
+  }
+  function fieldFloor(r) { var hit = null; (r.products || []).forEach(function (ln) { var p = prodOf(ln); if (!hit && isFlooring(p) && ln.part !== 'border') hit = p; }); return hit; }
+  var INSTALL_SKUS = { unf: 'Install unfinished flooring standard unfinished', unfGlue: 'Install unfinished flooring Glue assist install >4"',
+    pre: 'Install prefinished flooring staple', preGlue: 'Install prefinished glue assist >4"', preAngle: 'Install prefinished flooring on an angle', pattern: 'Herringbone/ chevron pattern add on' };
+  function installFor(r) {                               // the install labor that goes with this room's flooring and layout
+    var fp = fieldFloor(r); if (!fp) return null;
+    var pre = fp.finish === 'Prefinished' || fp.construction === 'Bamboo', wide = (fp.width || 0) >= 5, t = r.layout.type;
+    if (pre) return { sku: t === 'angled' ? INSTALL_SKUS.preAngle : wide ? INSTALL_SKUS.preGlue : INSTALL_SKUS.pre, why: (t === 'angled' ? 'angled' : wide ? '5" and wider' : 'standard') + ' prefinished' };
+    return { sku: wide ? INSTALL_SKUS.unfGlue : INSTALL_SKUS.unf, why: (wide ? '5" and wider' : 'standard') + ' unfinished' + (t === 'angled' ? ' (no angled unfinished install item in the catalog)' : ''), note: t === 'angled' ? 'No angled install item for unfinished flooring in the catalog: using the standard one.' : '' };
+  }
+  function isInstallSku(sku) { return Object.keys(INSTALL_SKUS).some(function (k) { return k !== 'pattern' && INSTALL_SKUS[k] === sku; }); }
+  function syncLinks(r) {                                // keep the linked install line and pattern add-on in step with the flooring and layout
+    if (!r || !r.products || !r.products.length || !CAT.length) return false;
+    var changed = false, inst = installFor(r), pat = r.layout && (r.layout.type === 'herringbone' || r.layout.type === 'chevron') && fieldFloor(r);
+    var li = r.products.filter(function (ln) { return ln.link === 'install'; })[0];
+    if (inst && CATMAP[inst.sku]) {
+      if (li && li.sku !== inst.sku) { li.sku = inst.sku; li.snap = snapOf(CATMAP[inst.sku]); changed = true; }
+      if (!li && !r.products.some(function (ln) { return isInstallSku(ln.sku); }) && !r.noAutoInstall) { r.products.push({ sku: inst.sku, part: isPattern(r.layout.type) || borderInfo(r) ? 'field' : 'room', manual: false, qty: 0, src: null, waste: null, lo: 0, hi: 0, snap: snapOf(CATMAP[inst.sku]), stage: null, link: 'install' }); changed = true; }
+    }
+    var lp = r.products.filter(function (ln) { return ln.link === 'pattern'; })[0];
+    if (pat && !lp && CATMAP[INSTALL_SKUS.pattern] && !r.products.some(function (ln) { return ln.sku === INSTALL_SKUS.pattern; }) && !r.noAutoPattern) { r.products.push({ sku: INSTALL_SKUS.pattern, part: 'field', manual: false, qty: 0, src: null, waste: null, lo: 0, hi: 0, snap: snapOf(CATMAP[INSTALL_SKUS.pattern]), stage: null, link: 'pattern' }); changed = true; }
+    if (!pat && lp) { r.products.splice(r.products.indexOf(lp), 1); changed = true; }
+    return changed;
   }
   function lineStage(ln) { return ln.stage || stageOf(prodOf(ln)); }
   function sortedLines(r) { return (r.products || []).map(function (ln, i) { return { ln: ln, i: i }; }).sort(function (a, b) { return stageIdx(lineStage(a.ln)) - stageIdx(lineStage(b.ln)) || a.i - b.i; }); }
@@ -4272,6 +4353,7 @@
   function unitShort(u) { return { SF: 'sf', LF: 'lf', EA: 'ea', SY: 'sy', HR: 'hr' }[u] || u; }
   function renderProducts(r) {
     var box = el('prodList'); if (!box) return;
+    syncLinks(r);
     var sig = r.id + '|' + JSON.stringify(r.products || [], function (k, v) { return k === 'snap' ? undefined : v; }) + '|' + CAT.length + '|' + measuresOf(r).area.toFixed(2) + '|' + JSON.stringify(r.layout) + '|' + trimOf(r).toFixed(2) + '|' + JSON.stringify(prodOpen) + '|' + (swapLine ? lineId(swapLine) : '') + '|' + JSON.stringify(r.openings || []) + r.trans + '|' + r.vents + '|' + stageOrder.join(',');
     if (box.contains(document.activeElement) && sig.split('|')[0] === prodSig.split('|')[0]) return;
     if (sig === prodSig) return; prodSig = sig;
@@ -4365,7 +4447,8 @@
       prodSig = ''; renderProducts(r);
     });
     var rm = mk('button', { 'class': 'danger' }); rm.textContent = 'Remove';
-    rm.addEventListener('click', function () { if (swapLine === ln) swapLine = null; r.products.splice(i, 1); ch(); });
+    rm.addEventListener('click', function () { if (swapLine === ln) swapLine = null; if (ln.link === 'install') r.noAutoInstall = true; if (ln.link === 'pattern') r.noAutoPattern = true; r.products.splice(i, 1); ch(); });
+    if (ln.link) { var lk = mk('div', { 'class': 'caption' }); lk.textContent = ln.link === 'install' ? 'Follows the flooring and layout: ' + ((installFor(r) || {}).why || '') + '. Swapping it stops that.' : 'Added because the layout is ' + r.layout.type + '. Goes away if the layout changes.'; d.insertBefore(lk, act); }
     act.appendChild(sw); act.appendChild(rm);
     d.appendChild(act);
     return d;
@@ -4374,13 +4457,16 @@
     r.products = r.products || [];
     if (swapLine && (r.products.indexOf(swapLine) >= 0)) {   // swap: same place, same settings, new product
       var keepStage = swapLine.stage && swapLine.stage !== stageOf(prodOf(swapLine)) ? swapLine.stage : null;
-      swapLine.sku = p.sku; swapLine.snap = snapOf(p); swapLine.stage = keepStage; if (p.unit === 'EA' && !swapLine.manual) swapLine.src = autoSrc(p);
+      if (swapLine.link === 'install') r.noAutoInstall = true;
+      swapLine.sku = p.sku; swapLine.snap = snapOf(p); swapLine.stage = keepStage; swapLine.link = null; if (p.unit === 'EA' && !swapLine.manual) swapLine.src = autoSrc(p);
       swapLine = null; prodSig = ''; render(); notifyChange(); return;
     }
     var part = 'room';
     if (borderInfo(r) || isPattern(r.layout.type)) part = (p.unit === 'SF' || p.unit === 'SY') ? 'field' : 'room';
     var src = autoSrc(p);
     var ln = { sku: p.sku, part: part, manual: false, qty: p.unit === 'EA' ? 1 : 0, src: src, waste: null, lo: p.hourly || p.unit === 'HR' ? 1 : 0, hi: p.hourly || p.unit === 'HR' ? 2 : 0, snap: snapOf(p), stage: null };
+    if (isInstallSku(p.sku) && !r.products.some(function (x) { return x.link === 'install'; })) ln.link = 'install';
+    if (p.sku === INSTALL_SKUS.pattern && !r.products.some(function (x) { return x.link === 'pattern'; })) ln.link = 'pattern';
     if (opts) Object.keys(opts).forEach(function (k) { ln[k] = opts[k]; });
     r.products.push(ln);
     if (!(opts && opts.quiet)) { prodSig = ''; render(); notifyChange(); }
