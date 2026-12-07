@@ -101,7 +101,7 @@
   select { font: inherit; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   .editbar input[type=checkbox] { width: auto; margin-right: 6px; }
   .editbar label.chk { display: inline-flex; align-items: center; font-size: 14px; }
-  #pvInstall.on, #pvClient.on, #angleBtns button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  #pvPlan.on, #pvInstall.on, #pvClient.on, #angleBtns button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
   #borderWallList { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 0 2px; }
   .viewbar button.on, #bgTools button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
   .viewbar button, #underlay button { padding: 7px 12px; font-size: 14px; }
@@ -192,6 +192,7 @@
   .prodRow.open { border: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 5%, transparent); }
   .prodRow.swapping { outline: 2px solid var(--accent); }
   .pLine { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 3px 6px; border: 0; background: transparent; text-align: left; font-size: 13px; border-radius: 6px; color: var(--text); }
+  .pGroup.chipHit { background: color-mix(in srgb, var(--accent) 18%, transparent); border-radius: 6px; }
   .pLine:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
   .pLine.warn .pName::after { content: ' !'; color: var(--warn); font-weight: 700; }
   .pName { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -540,6 +541,7 @@
       <details id="layoutRow" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--line)"><summary>Install layout and border</summary>
           <div class="row" style="gap:6px;margin-top:8px">
             <span class="caption">Show</span>
+            <button id="pvPlan" type="button">Plan (arrows)</button>
             <button id="pvInstall" type="button">Installer layout</button>
             <button id="pvClient" type="button">Client view</button>
           </div>
@@ -1272,7 +1274,7 @@
     });
     return out;
   }
-  var patView = 'install', showScopes = true;                               // 'install': lines and measurements; 'client': wood-colored pattern only
+  var patView = 'plan', showScopes = true;                               // 'install': lines and measurements; 'client': wood-colored pattern only
   var WOOD = { a: '#c99a5e', b: '#b5844a', border: '#6e4a2c', line: 'rgba(55,35,18,0.6)' };
   function segX(a, b, c, d) { function o(p, q, r2) { return (q.x - p.x) * (r2.y - p.y) - (q.y - p.y) * (r2.x - p.x); } var d1 = o(c, d, a), d2 = o(c, d, b), d3 = o(a, b, c), d4 = o(a, b, d); return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0)); }
   function patternPlan(r) {
@@ -2053,6 +2055,7 @@
       var t = toScreen(snapTarget);
       ctx.beginPath(); ctx.arc(t.x, t.y, 10, 0, Math.PI * 2); ctx.strokeStyle = C.close; ctx.lineWidth = 3; ctx.stroke();
     }
+    if (patView !== 'client') drawRoomMarks(ctx, C);
     if (showScopes) drawScopeLegend(ctx, C, w);
     if (marquee) { var m0 = marquee.s0, m1 = marquee.s1; ctx.save(); ctx.fillStyle = C.acc; ctx.globalAlpha = 0.1; ctx.fillRect(Math.min(m0.x, m1.x), Math.min(m0.y, m1.y), Math.abs(m1.x - m0.x), Math.abs(m1.y - m0.y)); ctx.globalAlpha = 1; ctx.strokeStyle = C.acc; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5; ctx.strokeRect(Math.min(m0.x, m1.x), Math.min(m0.y, m1.y), Math.abs(m1.x - m0.x), Math.abs(m1.y - m0.y)); ctx.restore(); }
     if (rectDrag) {                                      // the rectangle being dragged, with its sizes
@@ -2174,14 +2177,14 @@
         if (small >= 52) { ctx.font = '12px system-ui, sans-serif'; ctx.fillStyle = C.muted; ctx.fillText(m.area.toFixed(1) + ' sq ft', c.x, c.y + 8 + dy); }
       }
     }
-    if (r.closed && r.layout && isPattern(r.layout.type)) drawPattern(ctx, r, C, ring);
-    else if (r.closed && r.layout && r.layout.angle !== null && fieldFloor(r)) drawBoards(ctx, r, C, ring);
+    if (patView !== 'plan' && r.closed && r.layout && isPattern(r.layout.type)) drawPattern(ctx, r, C, ring);   // plan view: an arrow only, no boards
+    else if (patView !== 'plan' && r.closed && r.layout && r.layout.angle !== null && fieldFloor(r)) drawBoards(ctx, r, C, ring);
     if (patView === 'client' && r.closed && pts.length >= 3 && ((r.layout && isPattern(r.layout.type)) || (r.layout && r.layout.angle !== null && fieldFloor(r)))) {   // client view: the name stays readable over the wood
       var cl = toScreen(centroid(pts)); ctx.save(); ctx.font = '600 14px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       var tw2 = ctx.measureText(r.name).width; ctx.globalAlpha = 0.85; ctx.fillStyle = C.card; ctx.fillRect(cl.x - tw2 / 2 - 8, cl.y - 12, tw2 + 16, 24); ctx.globalAlpha = 1;
       ctx.fillStyle = C.text; ctx.fillText(r.name, cl.x, cl.y); ctx.restore(); drawScopeBadge(ctx, r, cl.x - tw2 / 2 - 20, cl.y, C);
     }
-    else if (r.closed && r.layout && r.layout.angle !== null) {    // faint board lines at the chosen direction
+    else if (patView !== 'plan' && r.closed && r.layout && r.layout.angle !== null) {    // faint board lines at the chosen direction
       var th = r.layout.angle * Math.PI / 180, ux = Math.cos(th), uy = -Math.sin(th), px = -uy, py = ux;
       var cc0 = toScreen(centroid(pts)), R0 = 2000;
       ctx.save(); pathOf(ctx, ring, true); ctx.clip();
@@ -2552,6 +2555,7 @@
       try { el('plan').setPointerCapture(e.pointerId); } catch (err) { /* not essential */ }
       return;
     }
+    if (!openMode && !dotsMode && !cutMode) { var chH = chipAt(evPos(e)); if (chH) { openChip(chH); return; } }
     if (bgNote && !openMode) { bgNote = null; renderUnderlay(); }
     if (openMode) { var so = evPos(e); if (addOpeningAtPoint(so)) return; }
     var sr0 = byId(selectedId), sp0 = evPos(e);           // drag the pattern start dot to move the whole pattern
@@ -4166,7 +4170,7 @@
       w.push({ t: 'Glue install with no glue: add the adhesive.' });
     if (floors.length && (r.layout.type === 'herringbone' || r.layout.type === 'chevron') && !has(/herringbone\/ chevron pattern add on/i)) w.push({ t: 'Pattern install: add the pattern labor add-on.', fix: 'Herringbone/ chevron pattern add on' });
     if (borderInfo(r) && !(r.products || []).some(function (ln) { return ln.part === 'border'; })) w.push({ t: 'This room has a border: add its products and set them to Border.' });
-    if (r.layout.type !== 'straight' && floors.length && r.layout.angle === null && !isPattern(r.layout.type)) w.push({ t: 'Set the layout direction.' });
+    if (floors.length && r.layout.angle === null && !isPattern(r.layout.type)) w.push({ t: 'Set the board direction (Install layout and border).' });
     return w;
   }
   function allRoomsOf(lv) { return (lv.rooms || []).filter(function (r) { return r.closed && r.walls.length >= 2; }); }
@@ -4316,6 +4320,87 @@
     return bits.join(' \u00b7 ') + ' (' + n + ' items)';
   }
   var SCOPE_COLORS = ['#2f6b3c', '#9a4b00', '#2b5c8a', '#7a3d7a', '#8a6d1f', '#a32020', '#2f7a72', '#555'];
+
+  // ---------- room marks: trim along the walls and lettered work groups (hidden in Client view) ----------
+  var MARK_GROUPS = [
+    { k: 'D', name: 'Demo and prep', st: ['demo_trim', 'demo_floor', 'doors', 'prep', 'moving'], bg: '#FAECE7', fg: '#712B13' },
+    { k: 'F', name: 'Flooring and install', st: ['flooring', 'install', 'repairs'], bg: '#EEEDFE', fg: '#3C3489' },
+    { k: 'V', name: 'Vents and transitions', st: ['transitions'], bg: '#E6F1FB', fg: '#0C447C' },
+    { k: 'S', name: 'Sand, stain, seal, finish', st: ['sanding', 'sand_addons', 'stain', 'seal', 'finish'], bg: '#E1F5EE', fg: '#085041' },
+    { k: 'T', name: 'Trim and door cutting', st: ['trim', 'trim_labor', 'door_cut'], bg: '#FAEEDA', fg: '#633806' }];
+  var TRIM_BLUE = '#378ADD', chipHits = [];
+  function roomMarkInfo(r) {
+    var have = {}, cnt = {};
+    (r.products || []).forEach(function (ln) { var st = lineStage(ln); have[st] = true; });
+    var chips = [];
+    MARK_GROUPS.forEach(function (g) {
+      if (!g.st.some(function (k) { return have[k]; })) return;
+      var lab = g.k;
+      if (g.k === 'V' && +r.vents > 0) lab = 'V' + (+r.vents);
+      chips.push({ g: g, lab: lab });
+    });
+    var newFloor = !!have.flooring, removed = !!have.demo_trim, newTrim = !!have.trim, trimLabor = !!have.trim_labor;
+    if ((removed && !trimLabor && !newTrim) || (newFloor && !newTrim && !trimLabor && !removed)) chips.push({ g: { k: '!', name: 'Trim missing', bg: '#FCEBEB', fg: '#791F1F', st: [] }, lab: 'no T', warn: true });
+    var trim = newTrim ? 'new' : (trimLabor || removed) ? 'reinstall' : null;
+    return { chips: chips, trim: trim };
+  }
+  function drawTrimBand(ctx, r, mode) {                  // a blue band just inside each wall that gets trim; doors and openings left out
+    var cs = cornersOf(r), n = cs.length; if (n < 3) return;
+    var ring = outlinePoints(r);
+    ctx.save(); pathOf(ctx, ring, true); ctx.clip();
+    ctx.strokeStyle = TRIM_BLUE; ctx.lineWidth = 7; ctx.lineCap = 'butt'; ctx.globalAlpha = 0.85;
+    if (mode === 'reinstall') ctx.setLineDash([7, 5]);
+    var ops = (r.openings || []).map(function (o) { return openingSeg(r, o); });
+    for (var e = 0; e < n; e++) {
+      var g = edgeGeom(cs[e], cs[(e + 1) % n], bulgeOf(r, e)), N = 48, run = null;
+      var gaps = ops.filter(function (o) { return o.e === e; });
+      for (var k = 0; k <= N; k++) {
+        var t = k / N, inGap = gaps.some(function (o) { return t > o.t0 && t < o.t1; }) || k === N;
+        if (!inGap && !run) { run = [g.pt(t)]; }
+        else if (!inGap && run) run.push(g.pt(t));
+        if ((inGap || k === N) && run) { if (k === N && !inGap) run.push(g.pt(1)); if (run.length > 1) { ctx.beginPath(); run.forEach(function (q, i) { var sq = toScreen(q); if (i) ctx.lineTo(sq.x, sq.y); else ctx.moveTo(sq.x, sq.y); }); ctx.stroke(); } run = null; }
+      }
+    }
+    ctx.restore();
+  }
+  function drawRoomMarks(ctx, C) {
+    chipHits = [];
+    rooms.forEach(function (r) {
+      if (!r.closed || !(r.products || []).length) return;
+      var pts = planPoints(r); if (pts.length < 3) return;
+      var info = roomMarkInfo(r);
+      if (info.trim) drawTrimBand(ctx, r, info.trim);
+      var sp = pts.map(toScreen), x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      sp.forEach(function (q) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); });
+      var small = Math.min(x1 - x0, y1 - y0); if (small < 52 || !info.chips.length) return;
+      var L = r.layout, glyph = L && L.angle !== null && small >= 90 && patView === 'plan', c = toScreen(centroid(pts));
+      var cy = c.y + 26 + (glyph ? 18 : 0) + (patView === 'install' ? 0 : 0);
+      ctx.save(); ctx.font = '600 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      var ws = info.chips.map(function (ch) { return Math.max(22, ctx.measureText(ch.lab).width + 12); }), tot = ws.reduce(function (a, b) { return a + b; }, 0) + 4 * (ws.length - 1);
+      var x = c.x - tot / 2;
+      info.chips.forEach(function (ch, i) {
+        var wv = ws[i], h = 20;
+        ctx.fillStyle = C.card; ctx.fillRect(x - 1, cy - h / 2 - 1, wv + 2, h + 2);
+        ctx.fillStyle = ch.g.bg; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, cy - h / 2, wv, h, 5); else ctx.rect(x, cy - h / 2, wv, h); ctx.fill();
+        ctx.fillStyle = ch.g.fg; ctx.fillText(ch.lab, x + wv / 2, cy + 0.5);
+        chipHits.push({ x0: x, x1: x + wv, y0: cy - h / 2, y1: cy + h / 2, roomId: r.id, g: ch.g });
+        x += wv + 4;
+      });
+      ctx.restore();
+    });
+  }
+  function chipAt(s) { for (var i = 0; i < chipHits.length; i++) { var h = chipHits[i]; if (s.x >= h.x0 && s.x <= h.x1 && s.y >= h.y0 && s.y <= h.y1) return h; } return null; }
+  function openChip(h) {                                 // select the room and jump to that group's products in the room panel
+    if (appMode !== 'edit') setMode('edit');
+    selectedId = h.roomId; render();
+    var sec = el('prodList') && el('prodList').closest('.sec'); if (sec) sec.classList.remove('folded');
+    var names = h.g.st.map(function (k) { return STAGE_NAME[k]; }), heads = el('prodList') ? Array.prototype.slice.call(el('prodList').querySelectorAll('.pGroup')) : [];
+    var first = null;
+    heads.forEach(function (hd) { var on = names.indexOf(hd.firstChild.textContent) >= 0; hd.classList.toggle('chipHit', on); if (on && !first) first = hd; });
+    var target = first || (h.g.k === '!' ? el('prodSearch') : null);
+    if (target) { target.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+    setTimeout(function () { heads.forEach(function (hd) { hd.classList.remove('chipHit'); }); }, 2500);
+  }
   function drawScopeBadge(ctx, r, x, y, C) {
     if (!(r.products || []).length) return;
     var S = scopeMap(), k = S.bySig[scopeSig(r)]; if (!k) return;
@@ -5453,10 +5538,11 @@
   ['patL', 'patW'].forEach(function (id) {
     el(id).addEventListener('change', function () { var r = byId(selectedId); if (!r) return; var v = inchVal(el(id).value); if (!(v > 0)) { render(); return; } r.layout[id === 'patL' ? 'pieceL' : 'pieceW'] = v; render(); notifyChange(); });
   });
-  function setPatView(v) { patView = v; el('pvInstall').classList.toggle('on', v === 'install'); el('pvClient').classList.toggle('on', v === 'client'); draw(); }
+  function setPatView(v) { patView = v; el('pvPlan').classList.toggle('on', v === 'plan'); el('pvInstall').classList.toggle('on', v === 'install'); el('pvClient').classList.toggle('on', v === 'client'); draw(); }
+  el('pvPlan').addEventListener('click', function () { setPatView('plan'); });
   el('pvInstall').addEventListener('click', function () { setPatView('install'); });
   el('pvClient').addEventListener('click', function () { setPatView('client'); });
-  setPatView('install');
+  setPatView('plan');
   el('patDoor').addEventListener('change', function () { var r = byId(selectedId); if (!r) return; r.layout.startDoor = +el('patDoor').value || 0; render(); notifyChange(); });
   el('patStart').addEventListener('change', function () { var r = byId(selectedId); if (!r) return; r.layout.start = el('patStart').value; render(); notifyChange(); });
   ['patOffA', 'patOffB'].forEach(function (id) {
