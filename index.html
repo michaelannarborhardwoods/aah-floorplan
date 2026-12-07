@@ -254,7 +254,19 @@
     #appBody { flex-direction: column; }
     #app.mode-build #stage { flex: 1 1 55%; }
     #buildSide { order: 2; width: auto; flex: 0 1 45%; border-right: 0; border-top: 1px solid var(--line); }
-    #buildSide #measureDock .controls { grid-template-columns: auto minmax(0, 1fr); }
+    #buildSide #measureDock .controls { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    /* phone: the 8 directions sit in one row right under the prompt, so no scrolling to change direction */
+    #buildSide #pad { grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: 46px; gap: 4px; }
+    #buildSide #pad button { grid-column: auto !important; grid-row: auto !important; }
+    #buildSide #pad button .lab { font-size: 11px; }
+    #buildSide #pad .center { display: none; }
+    #buildSide #measureDock .controls > div:first-child > .caption:first-child { display: none; }
+    #buildSide #measureDock .controls > div:nth-child(2) > .row { flex-wrap: nowrap; }
+    #buildSide #dockPrompt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    #buildSide { flex: 0 0 auto; max-height: 55%; }
+    #app.mode-build #stage { flex: 1 1 0; min-height: 150px; }
+    /* phone keyboard: the product search fills the space above the keyboard */
+    #inspector.kb { position: fixed !important; left: 0 !important; right: 0 !important; bottom: auto !important; max-height: none !important; border-radius: 0 !important; z-index: 60; }
     #editBar { flex-wrap: nowrap; overflow-x: auto; }
     .menuPanel { left: 0; right: 0; width: auto; top: 0; border-radius: 0 0 12px 12px; }
     #stage #underlay { left: 8px; right: 8px; top: 8px; max-width: none; }
@@ -5052,6 +5064,25 @@
     var secFold = {};
     el('showScopes').addEventListener('change', function () { showScopes = el('showScopes').checked; draw(); });
     el('prodSearch').addEventListener('input', function () { var r = byId(selectedId); if (r) renderProdSearch(r); });
+    (function () {                                       // phones: keep the search box and its results above the keyboard
+      var inp = el('prodSearch'), ins = el('inspector'), on = false, vv = window.visualViewport;
+      function fit() {
+        if (!on) return;
+        ins.style.top = (vv ? vv.offsetTop : 0) + 'px'; ins.style.height = (vv ? vv.height : window.innerHeight) + 'px';
+      }
+      function toTop() { ins.scrollTop += inp.getBoundingClientRect().top - ins.getBoundingClientRect().top - 8; }
+      inp.addEventListener('focus', function () {
+        if (window.innerWidth > 760) return;
+        on = true; ins.classList.add('kb'); fit(); toTop();
+        setTimeout(function () { fit(); toTop(); }, 350);
+      });
+      inp.addEventListener('blur', function () {
+        setTimeout(function () { if (document.activeElement === inp) return; on = false; ins.classList.remove('kb'); ins.style.top = ''; ins.style.height = ''; }, 250);
+      });
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
+      el('prodResults').addEventListener('mousedown', function (e) { if (on) e.preventDefault(); });   // tapping a result keeps the keyboard up for the next search
+      if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
+    })();
     function runScope() { var r = byId(selectedId), t = el('scopeText').value.trim(); if (!r || !t) return; if (!CAT.length) { scopePrev = null; el('scopePrev').textContent = 'Load the product catalog first (File menu).'; return; } scopePrev = parseScope(t, r); renderScopePreview(r); }
     el('scopeGo').addEventListener('click', runScope);
     el('scopeText').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); runScope(); } });
