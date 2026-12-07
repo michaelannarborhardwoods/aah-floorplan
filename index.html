@@ -5028,8 +5028,12 @@
     document.body.classList.add('app');
     // wiring
     el('bImport').addEventListener('click', function () { el('importBtn').click(); });
-    function toolBtn(mode, start) {                    // first click starts the tool; while it runs, the button opens or minimizes its box
-      return function () { showMenu(null); if (bgMode === mode) { ulOpen = !ulOpen; renderUnderlay(); renderShell(); } else start(); };
+    function toolBtn(mode, start) {                    // a top-bar tool is an on/off switch: click it again to turn it off and go back to adjusting the plan
+      return function () {
+        showMenu(null);
+        if (bgMode === mode) { setBgMode(null); ulOpen = false; bgNote = null; renderUnderlay(); render(); renderShell(); }
+        else start();
+      };
     }
     el('ulExpand').addEventListener('click', function () { ulOpen = true; renderUnderlay(); });
     el('ulChipText').addEventListener('click', function () { ulOpen = true; renderUnderlay(); });
