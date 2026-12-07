@@ -1069,12 +1069,13 @@
   function addOpeningAtPoint(s) {
     var r = byId(selectedId); if (!editable(r)) { openMode = null; return false; }
     var ne = nearestEdge(r, s);
-    if (!ne || ne.px > 18) { bgNote = { text: 'Tap on one of ' + r.name + '\'s walls to place it. Esc cancels.', bad: true }; renderUnderlay(); return true; }
+    if (!ne || ne.px > 18) { bgNote = { text: 'Tap on one of ' + r.name + '\'s walls to place it, or tap the button again to stop.', bad: true }; renderUnderlay(); return true; }
     var w = Math.min(openMode.w, ne.len), d = Math.max(w / 2, Math.min(ne.t * ne.len, ne.len - w / 2));
     if (!r.openings) r.openings = [];
     r.openings.push({ e: ne.e, d: d, w: w, kind: openMode.kind, door: 'standard' });
-    bgNote = { text: (openMode.kind === 'door' ? 'Door' : 'Opening') + ' added to ' + r.name + ', ' + Math.round(w * 12) + '" wide. Change its width or type in the room panel.' };
-    openMode = null; el('plan').style.cursor = 'default'; render(); notifyChange();
+    var nm = openMode.kind === 'door' ? 'Door' : 'Opening', nOf = r.openings.filter(function (o) { return o.kind === openMode.kind; }).length;
+    bgNote = { text: nm + ' added to ' + r.name + ' (' + nOf + ' so far), ' + Math.round(w * 12) + '" wide. Tap more walls to add more; tap + ' + nm + ' again to stop.' };
+    render(); notifyChange();                            // stays on so several can go in; the + Door / + Opening button turns it off
     return true;
   }
   function drawOpenings(ctx, r, C) {
@@ -5215,7 +5216,7 @@
     else mi.classList.add('hidden');
     if (sig !== insSig) { var host = el('iOpenList'); host.textContent = ''; (r.openings || []).forEach(function (o, i) { host.appendChild(openRow(r, o, i)); }); insSig = sig; }
     el('iDoor').classList.toggle('on', !!(openMode && openMode.kind === 'door')); el('iOpen').classList.toggle('on', !!(openMode && openMode.kind === 'opening'));
-    el('iOpenHint').textContent = openMode ? 'Tap the spot on a wall of ' + r.name + ' where it goes. Esc cancels.' : ((r.openings || []).length ? '' : 'Tap + Door, then tap the wall where it goes.');
+    el('iOpenHint').textContent = openMode ? 'Tap each spot on a wall of ' + r.name + ' where one goes. Tap the button again to stop.' : ((r.openings || []).length ? '' : 'Tap + Door, then tap the wall where it goes.');
     el('iTrans').textContent = r.trans === null || r.trans === undefined ? '?' : r.trans;
     el('iVents').textContent = r.vents === null || r.vents === undefined ? '?' : r.vents;
     var unchecked = r.trans === null || r.trans === undefined || r.vents === null || r.vents === undefined;
