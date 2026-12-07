@@ -4749,7 +4749,7 @@
       M.rows.push({ t: 'heading', text: g.room || 'Room' });
       var sub = 0;
       g.lines.forEach(function (l) {
-        var amt = r2(l.amount), qty = +l.quantity || 0;
+        var qty = +(+l.quantity || 0).toFixed(2), amt = r2(qty * (+l.price || 0));   // amount from the printed quantity, so every line checks out to the cent
         sub += amt; grand += amt;
         if (l.cat === 'labor') lab += amt; else mat += amt;
         if (l.cat === 'material') taxBase += amt;
