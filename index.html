@@ -4852,9 +4852,28 @@
   try { if (window.claude && window.claude.use) window.claude.use('downloads').then(function (n) { dlNs = n; }, function () {}); } catch (e) { /* not in the viewer */ }
   function saveFile(name, blob, done) {
     function plain() {
+      // Phones (Bluefy and other iPhone browsers): the share sheet, which has Save to Files.
       try {
-        var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000); done && done(true);
+        var file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
+        if (navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
+          navigator.share({ files: [file], title: name }).then(function () { done && done(true); }, function (e) {
+            if (e && e.name === 'AbortError') done && done(false, 'cancelled'); else link();
+          });
+          return;
+        }
+      } catch (e) { /* fall through to a download */ }
+      link();
+    }
+    function link() {
+      try {
+        var url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+        var bar = el('fileFallback');
+        if (!bar) { bar = document.createElement('div'); bar.id = 'fileFallback'; bar.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:9999;background:#fff;border:1px solid #2f6b3f;border-radius:10px;padding:10px;font:14px system-ui;box-shadow:0 4px 16px rgba(0,0,0,.2)'; document.body.appendChild(bar); }
+        bar.innerHTML = '';
+        var t = document.createElement('div'); t.textContent = 'If nothing saved, open the file and use Share, then Save to Files:'; bar.appendChild(t);
+        var o = document.createElement('a'); o.href = url; o.target = '_blank'; o.textContent = 'Open ' + name; o.style.cssText = 'display:inline-block;margin:8px 12px 0 0;font-weight:600;color:#2f6b3f'; bar.appendChild(o);
+        var c = document.createElement('button'); c.textContent = 'Close'; c.onclick = function () { bar.remove(); URL.revokeObjectURL(url); }; bar.appendChild(c);
+        done && done(true);
       } catch (e) { done && done(false); }
     }
     if (dlNs && dlNs.save) { dlNs.save({ filename: name, data: blob }).then(function () { done && done(true); }, function (e) { if (e && /cancel|declin|abort/i.test(String(e.code || e.message || e))) { done && done(false, 'cancelled'); } else plain(); }); }
