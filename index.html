@@ -4428,6 +4428,16 @@
     if (!inR) { bgNote = { text: 'Click inside a room to place a vent, or click + Place vents again to stop.', bad: true }; renderUnderlay(); return true; }
     var ne = nearestEdge(inR, s), cs = cornersOf(inR), n = cs.length, ang = 0;
     if (ne) { var g = edgeGeom(cs[ne.e], cs[(ne.e + 1) % n], bulgeOf(inR, ne.e)), a = g.pt(Math.max(0, ne.t - 0.01)), b = g.pt(Math.min(1, ne.t + 0.01)); ang = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI; }
+    if (ne) {                                            // within a foot of a wall: snap to it, no more than 4" off the wall
+      var gS = edgeGeom(cs[ne.e], cs[(ne.e + 1) % n], bulgeOf(inR, ne.e)), W = gS.pt(ne.t), ux2 = Math.cos(ang * Math.PI / 180), uy2 = Math.sin(ang * Math.PI / 180);
+      var nx = -uy2, ny = ux2, ring2 = outlinePoints(inR);
+      if (!pointInPoly({ x: W.x + nx * 0.05, y: W.y + ny * 0.05 }, ring2)) { nx = -nx; ny = -ny; }
+      var dist = (P.x - W.x) * nx + (P.y - W.y) * ny;    // feet from the wall to the click
+      if (dist >= 0 && dist <= 1) {
+        var gap = Math.min(Math.max(dist - VENT_D / 2, 0), 4 / 12), along = Math.min(Math.max(ne.t * gS.len, VENT_W / 2), gS.len - VENT_W / 2) / gS.len;
+        var W2 = gS.pt(along); P = { x: W2.x + nx * (gap + VENT_D / 2), y: W2.y + ny * (gap + VENT_D / 2) };
+      }
+    }
     var o = inR.origin || { x: 0, y: 0 };
     var was = !(inR.ventMarks || []).length && +inR.vents > 0 ? +inR.vents : 0;
     if (!inR.ventMarks) inR.ventMarks = [];
