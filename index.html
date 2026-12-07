@@ -236,6 +236,8 @@
     background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); font-size: 13px; max-width: 640px; }
   #ulChip.hidden { display: none; }
   #ulChip button { padding: 3px 9px; font-size: 13px; flex: none; }
+  #rectType { display: inline-flex; align-items: center; gap: 4px; flex: none; } #rectType.hidden { display: none; }
+  #rectType input { width: 78px; padding: 3px 6px; font-size: 13px; }
   #ulChipText { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
   #ulChip.bad #ulChipText { color: var(--bad); }
   #topBar .tb.on, #buildBar button.on { box-shadow: inset 0 0 0 2px var(--accent); }
@@ -265,7 +267,7 @@
   #topBar .tb.on svg { color: var(--accent); }
   #eSum { margin-left: auto; text-align: right; font-size: 12px; color: var(--muted); line-height: 1.35; padding-left: 10px; }
   #eSum b { color: var(--text); font-size: 15px; }
-  #bDraw.on { background: var(--accent); color: var(--accent-text); }
+  #bRect.on, #bDraw.on { background: var(--accent); color: var(--accent-text); }
   #inspector { position: absolute; top: 8px; right: 8px; bottom: 8px; width: 380px; z-index: 7; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; box-shadow: 0 6px 22px rgba(0,0,0,.16); display: flex; flex-direction: column; gap: 8px; }
   #inspector.hidden, #miniIns.hidden { display: none; }
   #app.ins-open #stage { padding-right: 396px; }
@@ -416,7 +418,7 @@
     </div>
     <details class="tips" id="tips"><summary>Tips</summary>
       <div class="caption">Top of the screen is N. Drag a room to move it; its corners snap to other rooms' corners. Click a room, then drag its corner squares to straighten it. Press Curve walls to get the diamonds that curve a wall. Double-click a wall to add a dot that a new room can start from; right-click a dot to remove it.</div>
-      <div class="caption">Zoom: + and &minus; keys, mouse wheel (in full screen or while drawing), or two-finger pinch. Drag empty space to pan. Home = fit.</div>
+      <div class="caption">Zoom: + and &minus; keys, mouse wheel (in full screen or while drawing), or two-finger pinch. Drag empty space to pan (in Edit plan, dragging empty space with the mouse selects rooms: pan there with the middle button (wheel click), Space+drag, or two fingers). Home = fit.</div>
     </details>
     <div id="underlay" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--line)">
       <button id="bgClose" type="button" aria-label="Close this message" title="Close (Esc)" style="float:right;margin:0 0 6px 8px;padding:2px 10px;font-size:16px;line-height:1.4">&times;</button>
@@ -478,11 +480,14 @@
         <button id="traceUndo">Undo point</button>
         <button id="traceCancel">Cancel</button>
         <span class="caption" id="traceInfo" style="flex:1 1 100%"></span>
-        <span class="caption">Or type a rectangle: width (left to right)</span>
-        <input id="rectW" type="text" autocomplete="off" placeholder="12' 4&quot;" aria-label="Rectangle width, left to right" style="width:90px">
-        <span class="caption">by length (top to bottom)</span>
-        <input id="rectL" type="text" autocomplete="off" placeholder="10' 0&quot;" aria-label="Rectangle length, top to bottom" style="width:90px">
-        <button id="rectAdd">Add rectangle</button>
+        <div style="flex:1 1 100%;display:flex;flex-direction:column;gap:4px">
+          <span class="caption">Or type a rectangle</span>
+          <div style="display:flex;flex-wrap:nowrap;align-items:flex-end;gap:8px">
+            <label style="display:flex;flex-direction:column;gap:2px"><span class="caption">Length (top to bottom)</span><input id="rectL" type="text" autocomplete="off" placeholder="10' 0&quot;" aria-label="Rectangle length, top to bottom" style="width:110px"></label>
+            <label style="display:flex;flex-direction:column;gap:2px"><span class="caption">Width (left to right)</span><input id="rectW" type="text" autocomplete="off" placeholder="12' 4&quot;" aria-label="Rectangle width, left to right" style="width:110px"></label>
+            <button id="rectAdd">Add rectangle</button>
+          </div>
+        </div>
       </div>
       <div class="caption" id="bgMsg" style="margin-top:6px"></div>
     </div>
@@ -773,6 +778,12 @@
   var bgMode = null;         // null | 'scale' | 'measure': clicks on the canvas pick points instead of selecting rooms
   var bgPts = [];            // points picked in that mode, plan feet
   var bgHover = null, bgDown = null, panning = null, bgNote = null, measureFt = null;
+  var selSet = [], marquee = null, spaceDown = false;    // several rooms selected together (Edit), the selection box, Space held to pan
+  function selIds() {                                    // the selected rooms: the group if the main selection is part of it, else the one room
+    var ok = selSet.filter(function (id) { return byId(id); });
+    if (ok.length > 1 && ok.indexOf(selectedId) >= 0) return ok;
+    selSet = []; return selectedId !== null && byId(selectedId) ? [selectedId] : [];
+  }
   var traceSquare = true, fsOn = false;
   var autoTool = 'rooms', autoBuildPt = null;   // auto trace tool: 'rooms' (click to include/leave out), 'divide', 'building'
   var autoSt = null, autoCands = [];      // auto trace: cached wall picture of the image, and the rooms it found
@@ -2030,6 +2041,19 @@
       ctx.beginPath(); ctx.arc(t.x, t.y, 10, 0, Math.PI * 2); ctx.strokeStyle = C.close; ctx.lineWidth = 3; ctx.stroke();
     }
     if (showScopes) drawScopeLegend(ctx, C, w);
+    if (marquee) { var m0 = marquee.s0, m1 = marquee.s1; ctx.save(); ctx.fillStyle = C.acc; ctx.globalAlpha = 0.1; ctx.fillRect(Math.min(m0.x, m1.x), Math.min(m0.y, m1.y), Math.abs(m1.x - m0.x), Math.abs(m1.y - m0.y)); ctx.globalAlpha = 1; ctx.strokeStyle = C.acc; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5; ctx.strokeRect(Math.min(m0.x, m1.x), Math.min(m0.y, m1.y), Math.abs(m1.x - m0.x), Math.abs(m1.y - m0.y)); ctx.restore(); }
+    if (rectDrag) {                                      // the rectangle being dragged, with its sizes
+      var ra = rectDrag.a, rb = rectDrag.b, p1 = toScreen({ x: Math.min(ra.x, rb.x), y: Math.max(ra.y, rb.y) }), p2 = toScreen({ x: Math.max(ra.x, rb.x), y: Math.min(ra.y, rb.y) });
+      var rw = Math.abs(rb.x - ra.x), rl = Math.abs(rb.y - ra.y);
+      ctx.save(); ctx.fillStyle = C.close; ctx.globalAlpha = 0.12; ctx.fillRect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y); ctx.globalAlpha = 1;
+      ctx.strokeStyle = C.close; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.strokeRect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y); ctx.setLineDash([]);
+      [ra, rb].forEach(function (q) { var t = toScreen(q); ctx.beginPath(); ctx.arc(t.x, t.y, q.snap ? 7 : 4, 0, Math.PI * 2); ctx.fillStyle = C.close; ctx.fill(); });
+      function lab(t, x, y) { ctx.font = 'bold 13px system-ui, sans-serif'; var tw = ctx.measureText(t).width; ctx.fillStyle = C.card; ctx.globalAlpha = 0.92; ctx.fillRect(x - tw / 2 - 5, y - 10, tw + 10, 20); ctx.globalAlpha = 1; ctx.fillStyle = C.close; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, x, y); }
+      if (rw > 0) lab(formatFeetInches(rw), (p1.x + p2.x) / 2, p1.y - 14);
+      if (rl > 0) lab(formatFeetInches(rl), p2.x + 8 + ctx.measureText(formatFeetInches(rl)).width / 2 + 6, (p1.y + p2.y) / 2);
+      if (rw > 0 && rl > 0) lab((rw * rl).toFixed(1) + ' sq ft', (p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
+      ctx.restore();
+    }
   }
 
   function drawStair(ctx, st, C) {
@@ -2062,7 +2086,7 @@
   }
 
   function drawRoom(ctx, r, C) {
-    var isActive = r.id === activeId, isSel = r.id === selectedId;
+    var isActive = r.id === activeId, isSel = r.id === selectedId || (selSet.length > 1 && selIds().indexOf(r.id) >= 0);
     if (!r.walls.length) {                               // an attached start point with no walls yet
       if (r.origin) {
         var o = toScreen(r.origin);
@@ -2505,6 +2529,11 @@
   function onDown(e) {
     if (!view) return;
     if (openMenu) showMenu(null);                        // menus fold away when you go back to the plan
+    if (e.button === 1 || spaceDown) {                    // middle button, or Space held: pan
+      var sp = evPos(e); panning = { last: sp, s0: sp, moved: true }; try { el('plan').setPointerCapture(e.pointerId); } catch (err) { /* not essential */ } el('plan').style.cursor = 'grabbing'; return;
+    }
+    if (rectMode && wallAt(evPos(e)) && !anchorAt(evPos(e))) { /* on a wall of the selected room: drag it to resize, as usual */ }
+    else if (rectMode) { var p0 = rectPoint(evPos(e)); rectDrag = { a: p0, b: p0 }; try { el('plan').setPointerCapture(e.pointerId); } catch (err) { /* not essential */ } draw(); return; }
     if (bgMode) {                                        // picking points for Set scale / Measure; a drag pans instead
       var sb = evPos(e); bgDown = { last: sb, s0: sb, moved: false };
       try { el('plan').setPointerCapture(e.pointerId); } catch (err) { /* not essential */ }
@@ -2567,13 +2596,25 @@
     }
     if (dotsMode && addDotAtPoint(s)) return;
     var hit = hitRoom(s);
+    if (hit && e.shiftKey && appMode === 'edit') {         // Shift+click adds a room to the selection, or takes it out
+      var cur = selIds().slice(), k0 = cur.indexOf(hit.id);
+      if (k0 >= 0) cur.splice(k0, 1); else cur.push(hit.id);
+      selSet = cur.length > 1 ? cur : []; selectedId = cur.length ? (k0 >= 0 ? cur[cur.length - 1] : hit.id) : null;
+      render(); return;
+    }
     if (hit) {
+      var ids0 = selIds(), group = ids0.length > 1 && ids0.indexOf(hit.id) >= 0 ? ids0 : [hit.id];
+      if (group.length === 1) selSet = [];
       selectedId = hit.id;
-      drag = { id: hit.id, start: toPlan(s), origin0: { x: hit.origin.x, y: hit.origin.y } };
+      drag = { id: hit.id, start: toPlan(s), origin0: { x: hit.origin.x, y: hit.origin.y },
+        group: group.map(function (id) { var g = byId(id); return { id: id, o0: { x: g.origin.x, y: g.origin.y } }; }) };
       try { el('plan').setPointerCapture(e.pointerId); } catch (err) { /* not essential */ }
       el('plan').style.cursor = 'grabbing';
+    } else if (appMode === 'edit' && e.pointerType === 'mouse' && e.button === 0) {   // Edit: dragging empty space draws a selection box
+      marquee = { s0: s, s1: s, base: e.shiftKey ? selIds().slice() : [] };
+      try { el('plan').setPointerCapture(e.pointerId); } catch (err) { /* not essential */ }
     } else {
-      selectedId = null; selCorner = null; selWall = null;
+      selectedId = null; selCorner = null; selWall = null; selSet = [];
       panning = { last: s, s0: s, moved: false };      // dragging empty space pans the view
       try { el('plan').setPointerCapture(e.pointerId); } catch (err) { /* not essential */ }
     }
@@ -2583,6 +2624,8 @@
   function onMove(e) {
     if (!view) return;
     var s = evPos(e);
+    if (rectDrag) { rectDrag.b = rectPoint(s); draw(); return; }
+    if (marquee) { marquee.s1 = s; draw(); return; }
     if (edit && edit.kind === 'patstart') {
       var pr = byId(edit.roomId), q0 = toPlan(s), PQ = edit.P;
       var a1 = (q0.x - PQ.C0.x) * PQ.u.x + (q0.y - PQ.C0.y) * PQ.u.y, b1 = (q0.x - PQ.C0.x) * PQ.v.x + (q0.y - PQ.C0.y) * PQ.v.y;
@@ -2636,22 +2679,23 @@
       return;
     }
     if (drag) {
-      var r = byId(drag.id), p = toPlan(s);
-      var o = { x: drag.origin0.x + (p.x - drag.start.x), y: drag.origin0.y + (p.y - drag.start.y) };
-      var rel = cornersOf({ walls: r.walls, pts: r.pts, origin: { x: 0, y: 0 } });    // this room's corners relative to its origin
-      var best = null;
-      rooms.forEach(function (k) {
-        if (k.id === r.id || !k.walls.length) return;
-        cornersOf(k).concat(dotsOf(k)).forEach(function (kc) {
-          rel.forEach(function (c) {
-            var cp = { x: o.x + c.x, y: o.y + c.y };
-            var d = Math.hypot((cp.x - kc.x) * view.sc, (cp.y - kc.y) * view.sc);
-            if (d <= SNAP_PX && (!best || d < best.d)) best = { d: d, dx: kc.x - cp.x, dy: kc.y - cp.y, t: kc };
+      var p = toPlan(s), mdx = p.x - drag.start.x, mdy = p.y - drag.start.y, gids = drag.group.map(function (g) { return g.id; });
+      var best = null;                                   // any moving corner snaps to a corner of a room that is not moving
+      drag.group.forEach(function (g) {
+        var gr = byId(g.id); if (!gr) return;
+        var rel = cornersOf({ walls: gr.walls, pts: gr.pts, origin: { x: 0, y: 0 } }), o = { x: g.o0.x + mdx, y: g.o0.y + mdy };
+        rooms.forEach(function (k) {
+          if (gids.indexOf(k.id) >= 0 || !k.walls.length) return;
+          cornersOf(k).concat(dotsOf(k)).forEach(function (kc) {
+            rel.forEach(function (c) {
+              var cp = { x: o.x + c.x, y: o.y + c.y }, d = Math.hypot((cp.x - kc.x) * view.sc, (cp.y - kc.y) * view.sc);
+              if (d <= SNAP_PX && (!best || d < best.d)) best = { d: d, dx: kc.x - cp.x, dy: kc.y - cp.y, t: kc };
+            });
           });
         });
       });
-      if (best) { o.x += best.dx; o.y += best.dy; snapTarget = { x: best.t.x, y: best.t.y }; } else snapTarget = null;
-      r.origin = o;
+      var sx = best ? best.dx : 0, sy = best ? best.dy : 0; snapTarget = best ? { x: best.t.x, y: best.t.y } : null;
+      drag.group.forEach(function (g) { var gr = byId(g.id); if (gr) gr.origin = { x: g.o0.x + mdx + sx, y: g.o0.y + mdy + sy }; });
       render();
       return;
     }
@@ -2667,9 +2711,28 @@
   }
 
   function onUp() {
+    if (rectDrag) {
+      var A = rectDrag.a, Bq = rectDrag.b; rectDrag = null;
+      var x0 = Math.min(A.x, Bq.x), x1 = Math.max(A.x, Bq.x), y0 = Math.min(A.y, Bq.y), y1 = Math.max(A.y, Bq.y), w = x1 - x0, l = y1 - y0;
+      if (w < 1 || l < 1) { bgNote = { text: 'Press one corner and drag to the opposite corner (at least 1 ft each way).', bad: true }; renderUnderlay(); draw(); return; }
+      var tr = addTracedRoom([{ x: x0, y: y1 }, { x: x1, y: y1 }, { x: x1, y: y0 }, { x: x0, y: y0 }]);
+      selectedId = tr.id;
+      bgNote = { text: tr.name + ' added: ' + formatFeetInches(w) + ' by ' + formatFeetInches(l) + ', ' + (w * l).toFixed(1) + ' sq ft. Drag again for another, or \u00d7 to stop.' };
+      renderUnderlay(); render(); notifyChange(); return;
+    }
     if (edit && edit.kind === 'patstart') { edit = null; render(); notifyChange(); return; }
     if (bgDown) { var bd = bgDown; bgDown = null; if (!bd.moved) addBgPoint(bgMode === 'trace' ? tracePos(bd.s0) : (bgMode === 'auto' && autoTool === 'divide' ? autoPos(bd.s0) : toPlan(bd.s0))); return; }
-    if (panning) { panning = null; return; }
+    if (marquee) {                                       // select the rooms the box covers (their middle or any corner inside it)
+      var M = marquee; marquee = null;
+      if (Math.hypot(M.s1.x - M.s0.x, M.s1.y - M.s0.y) < 4) { if (!M.base.length) { selectedId = null; selSet = []; selCorner = null; selWall = null; } render(); return; }
+      var bx0 = Math.min(M.s0.x, M.s1.x), bx1 = Math.max(M.s0.x, M.s1.x), by0 = Math.min(M.s0.y, M.s1.y), by1 = Math.max(M.s0.y, M.s1.y);
+      function inBox(q) { var t = toScreen(q); return t.x >= bx0 && t.x <= bx1 && t.y >= by0 && t.y <= by1; }
+      var got = M.base.slice();
+      rooms.forEach(function (r) { if (!r.closed || r.walls.length < 2 || got.indexOf(r.id) >= 0) return; var cs = cornersOf(r); if (inBox(centroid(outlinePoints(r))) || cs.some(inBox)) got.push(r.id); });
+      selSet = got.length > 1 ? got : []; selectedId = got.length ? got[got.length - 1] : null;
+      render(); return;
+    }
+    if (panning) { panning = null; el('plan').style.cursor = spaceDown ? 'grab' : 'default'; return; }
     if (edit && specialKind(edit.kind)) { specialUp(); return; }
     if (edit) {
       var ed = edit; edit = null; snapTarget = null; guides = [];
@@ -2971,8 +3034,15 @@
     im.onerror = function () { bgNote = { text: 'The saved image could not be displayed.', bad: true }; renderUnderlay(); };
     im.src = b.data;
   }
+  var rectMode = false, rectDrag = null;                 // drag a rectangle: press one corner, drag to the opposite one
+  function setRectMode(on) { rectMode = on; rectDrag = null; if (on) bgNote = null; if (on && bgMode) setBgMode(null); el('plan').style.cursor = on ? 'crosshair' : 'default'; renderUnderlay(); render(); }
+  function rectPoint(s) {                                // snap to a nearby room corner, else to the nearest inch
+    var a = anchorAt(s); if (a && a.kind === 'corner') return { x: a.x, y: a.y, snap: true };
+    var p = toPlan(s); return { x: Math.round(p.x * 12) / 12, y: Math.round(p.y * 12) / 12 };
+  }
   var ulOpen = false;                                    // the tool box: minimized to a one-line bar unless opened from its menu button
   function setBgMode(m) {
+    if (m && rectMode) { rectMode = false; rectDrag = null; }
     ulOpen = m === 'auto';                               // Find rooms needs its settings; the other tools start minimized
     bgMode = m; bgPts = []; bgHover = null; measureFt = null; bgNote = null; bgDown = null; el('checkLen').value = '';
     if (m !== 'auto') autoCands = [];
@@ -3311,8 +3381,9 @@
     var o = separateOrigin();
     var tr = addTracedRoom([{ x: o.x, y: o.y }, { x: o.x + w, y: o.y }, { x: o.x + w, y: o.y - l }, { x: o.x, y: o.y - l }]);
     selectedId = tr.id; bgPts = []; bgHover = null;
-    bgNote = { text: tr.name + ' added: ' + formatFeetInches(w) + ' by ' + formatFeetInches(l) + ', ' + (w * l).toFixed(1) + ' sq ft. Drag it into place; its corners snap to other rooms.' };
+    bgNote = { text: tr.name + ' added: ' + formatFeetInches(l) + ' long by ' + formatFeetInches(w) + ' wide, ' + (w * l).toFixed(1) + ' sq ft. Drag it into place; its corners snap to other rooms.' };
     el('rectW').value = ''; el('rectL').value = '';
+    ulOpen = false; renderUnderlay();                    // fold the tool box so it doesn't cover the new room
     render(); notifyChange();
   }
   // ---- auto trace: find the rooms in the image
@@ -3950,14 +4021,16 @@
     else if (b) t = b.scaled ? 'Scale set' + (b.scaleSrc ? ' ' + b.scaleSrc : '') + (b.checked ? ' and checked against a printed length.' : '. Not checked yet: use Measure and type a printed length to check it.') : 'Not to scale yet. Use Set scale and click both ends of a dimension printed on the image.';
     else t = 'Import a screenshot, photo or PDF to draw over. You can also paste or drop an image on the plan.';
     el('bgMsg').textContent = t; el('bgMsg').style.color = bad ? 'var(--bad)' : (!bgNote && b && !b.scaled ? 'var(--warn)' : '');
-    var active = !!(bgMode || bgNote), needInput = bgMode === 'scale' && bgPts.length >= 2, big = active && (ulOpen || needInput);
+    var active = !!(bgMode || bgNote || rectMode), needInput = bgMode === 'scale' && bgPts.length >= 2, big = active && (ulOpen || needInput);
     el('underlay').classList.toggle('idle', !big);
     el('bgClose').innerHTML = bgMode ? '&minus;' : '&times;'; el('bgClose').title = bgMode ? 'Minimize' : 'Close';
     var chip = el('ulChip');
     if (chip) {
       chip.classList.toggle('hidden', !active || big); chip.classList.toggle('bad', bad);
       var NM = { trace: 'Draw room', measure: 'Measure', scale: 'Set scale', auto: 'Find rooms' };
-      el('ulChipText').textContent = (bgMode ? NM[bgMode] + ': ' : '') + (bgMode === 'measure' && measureFt !== null ? formatFeetInches(measureFt) + '. ' : '') + t;
+      el('rectType').classList.toggle('hidden', !(rectMode && !bgMode));
+      if (rectMode && !bgMode && !bgNote) { el('ulChipText').textContent = 'Rectangle: drag from one corner to the opposite corner'; el('ulX').title = 'Stop drawing rectangles (Esc)'; }
+      else el('ulChipText').textContent = (bgMode ? NM[bgMode] + ': ' : '') + (bgMode === 'measure' && measureFt !== null ? formatFeetInches(measureFt) + '. ' : '') + t;
       el('ulX').title = bgMode ? 'Stop ' + NM[bgMode] + ' (Esc)' : 'Close';
     }
     if (bgNote && !bgMode && !bgNote.timer) {            // messages close on their own; a tool that is still running keeps its box open
@@ -3973,6 +4046,7 @@
     if (delArm && delArm.kind === kind && delArm.id === id) {
       clearTimeout(delArm.t); delArm = null;
       if (kind === 'room') removeRoom(id);
+      else if (kind === 'rooms') { id.split(',').forEach(function (x) { if (byId(+x)) removeRoom(+x); }); selSet = []; }
       else { var i = curLevel.stairs.map(function (q) { return q.id; }).indexOf(id); if (i >= 0) curLevel.stairs.splice(i, 1); if (selStair === id) selStair = null; render(); }
       notifyChange(); delNote(name + ' removed. Undo is not available for this, so check before deleting.'); return;
     }
@@ -4057,9 +4131,26 @@
       if (!x.p.upb) w.push({ t: x.p.sku + ': box size not in the catalog, so the order is in sq ft, not whole boxes.' });
     });
     floors.forEach(function (x) {
-      if (x.p.finish === 'Prefinished' && has(/install unfinished|unfinished sand/i)) w.push({ t: x.p.sku + ' is prefinished, but the room has unfinished install or sanding lines.' });
+      if (x.p.finish === 'Prefinished' && has(/install unfinished/i)) w.push({ t: x.p.sku + ' is prefinished, but the room has an unfinished install line.' });
       if (x.p.finish === 'Unfinished' && has(/install prefinished/i)) w.push({ t: x.p.sku + ' is unfinished, but the room has a prefinished install line.' });
     });
+    // the work has to add up: unfinished wood gets sanded and finished, prefinished doesn't, each step has what it needs
+    var st = {}; ls.forEach(function (x) { if (x.p) { var k = lineStage(x.ln); (st[k] = st[k] || []).push(x.p); } });
+    function inSt(k) { return !!(st[k] && st[k].length); }
+    var isPre = function (p) { return p.finish === 'Prefinished' || p.construction === 'Bamboo'; };
+    var unf = floors.some(function (x) { return !isPre(x.p); }), onlyPre = floors.length > 0 && !unf;
+    var sanded = inSt('sanding'), finished = inSt('finish'), coated = inSt('sanding') || inSt('stain') || inSt('seal') || inSt('finish');
+    if (unf && !sanded) w.push({ t: 'Unfinished flooring needs sanding: add the sanding line.', fix: 'Unfinished Sand' });
+    if (unf && !finished) w.push({ t: 'Unfinished flooring needs finish: add the finish coats.' });
+    if (onlyPre && coated) w.push({ t: 'The flooring is prefinished, but the room has sanding, stain, seal or finish lines. Remove them unless you mean to sand and refinish it.' });
+    if (!floors.length && sanded && !finished) w.push({ t: 'Sanding with no finish coats: add the finish.' });
+    if (inSt('stain') && !sanded) w.push({ t: 'Stain needs a freshly sanded floor: add the sanding line.' });
+    if (inSt('sand_addons') && !sanded) w.push({ t: 'Sanding add-on with no sanding line: add the sanding, or remove the add-on.' });
+    if (has(/hand sand prep/i) && !inSt('stain') && !(st.finish || []).some(function (p) { return /oil/i.test(p.sku); })) w.push({ t: 'Hand sand prep is for stain or oil: add the stain or oil, or remove the prep.' });
+    if (floors.length && !inSt('install')) w.push({ t: 'Flooring with no install labor: add the install.' });
+    if (!floors.length && (st.install || []).some(function (p) { return /^install (un|pre)finished/i.test(p.sku); })) w.push({ t: 'Install labor but no flooring: add the flooring, or note that the customer supplies it.' });
+    if ((st.install || []).some(function (p) { return /glue down|full glue|glue assist|glue t&g/i.test(p.sku); }) && !ls.some(function (x) { return x.p && (/adhesives/i.test(x.p.path || '') || x.p.sku === 'Hardwood flooring glue'); }) && !w.some(function (x) { return /Add the glue itself/.test(x.t); }))
+      w.push({ t: 'Glue install with no glue: add the adhesive.' });
     if (floors.length && (r.layout.type === 'herringbone' || r.layout.type === 'chevron') && !has(/herringbone\/ chevron pattern add on/i)) w.push({ t: 'Pattern install: add the pattern labor add-on.', fix: 'Herringbone/ chevron pattern add on' });
     if (borderInfo(r) && !(r.products || []).some(function (ln) { return ln.part === 'border'; })) w.push({ t: 'This room has a border: add its products and set them to Border.' });
     if (r.layout.type !== 'straight' && floors.length && r.layout.angle === null && !isPattern(r.layout.type)) w.push({ t: 'Set the layout direction.' });
@@ -4085,7 +4176,7 @@
           else { if (p.category === 'labor') Q.lab += c.amount; else Q.mat += c.amount; Q.cost += c.qty * (p.cost || 0); R.total += c.amount; }
           Q.lines.push({ level: lv.name, room: r.name, stairs: '', step: STAGE_NAME[lineStage(ln)], sku: p.pendingName || p.sku, description: p.desc || '', quantity: +(c.hourly ? c.lo : c.qty).toFixed(2), unit: p.unit,
             price: p.sell, amount: +(isFlooring(p) ? c.net * (1 + c.waste / 100) * p.sell : c.amount).toFixed(2), allowance: c.hourly || undefined, hours_low: c.hourly ? c.lo : undefined, hours_high: c.hourly ? c.hi : undefined,
-            part: ln.part !== 'room' ? ln.part : undefined, waste_pct: isFlooring(p) ? c.waste : undefined, net_sqft: isFlooring(p) ? +c.net.toFixed(2) : undefined, not_in_app_yet: p.pending || undefined });
+            part: ln.part !== 'room' ? ln.part : undefined, waste_pct: isFlooring(p) ? c.waste : undefined, net_sqft: isFlooring(p) ? +c.net.toFixed(2) : undefined, not_in_app_yet: p.pending || undefined, cat: p.category || 'material' });
         });
         L.rooms.push(R);
       });
@@ -4098,7 +4189,7 @@
       F.amount = F.billed * p.sell; F.roundAdd = F.billed - F.withWaste;
       Q.mat += F.amount; Q.cost += F.billed * (p.cost || 0);
       if (F.roundAdd > 1e-6) Q.lines.push({ level: '', room: '', stairs: '', sku: p.pendingName || p.sku, description: 'Rounding up to whole boxes' + (F.extraBox ? ', plus 1 box of repair material' : ''),
-        quantity: +F.roundAdd.toFixed(2), unit: p.unit, price: p.sell, amount: +(F.roundAdd * p.sell).toFixed(2), box_rounding: true });
+        quantity: +F.roundAdd.toFixed(2), unit: p.unit, price: p.sell, amount: +(F.roundAdd * p.sell).toFixed(2), box_rounding: true, cat: p.category || 'material' });
     });
     Q.total = Q.mat + Q.lab; return Q;
   }
@@ -4546,8 +4637,8 @@
     host.appendChild(list);
     var srch = mk('input', { type: 'text', autocomplete: 'off', placeholder: 'Add a product to this template: type to search', 'aria-label': 'Search products for the template' }), res = mk('div', { 'class': 'tRes' });
     srch.addEventListener('input', function () {
-      res.textContent = ''; var w = srch.value.trim().toLowerCase().split(/\s+/).filter(Boolean); if (!w.length) return;
-      CAT.filter(function (p) { var s = (p.sku + ' ' + (p.species || '')).toLowerCase(); return w.every(function (k) { return s.indexOf(k) >= 0; }); }).slice(0, 12).forEach(function (p) {
+      res.textContent = ''; var q = srch.value.trim(); if (!q) return;
+      prodSearchHits(q, null).slice(0, 12).forEach(function (p) {
         var b = mk('button', { 'class': 'pHit' }); b.textContent = (p.pendingName || p.sku) + ' · ' + money(p.sell) + '/' + unitShort(p.unit);
         b.addEventListener('click', function () { T.items.push({ sku: p.sku, swap: isFlooring(p) }); tplSave(); renderTemplates(); }); res.appendChild(b);
       });
@@ -4586,23 +4677,193 @@
     files.appendChild(sv); files.appendChild(op); files.appendChild(rs); files.appendChild(fi); host.appendChild(files);
     host.appendChild(mk('div', { 'class': 'caption' }, 'Templates and quick words are kept in this browser. Use the file to move them to another device.'));
   }
+  function prodSearchHits(q, filt, limitExtra) {          // words can be the start of any word in the name ("stand" finds standard), best matches first
+    var words = q.toLowerCase().split(/\s+/).filter(Boolean); if (!words.length) return [];
+    var out = [];
+    CAT.forEach(function (p) {
+      if (filt && !filt(p)) return;
+      var name = (p.pendingName || p.sku).toLowerCase(), extra = ((p.species || '') + ' ' + (limitExtra ? '' : p.path || '')).toLowerCase();
+      var nw = name.split(/[^a-z0-9]+/).filter(Boolean), ew = extra.split(/[^a-z0-9]+/).filter(Boolean), sc = 0;
+      for (var i = 0; i < words.length; i++) {
+        var w = words[i], ws = w.length > 3 ? w.replace(/s$/, '') : w, k = w.replace(/[^a-z0-9]/g, ''), ks = ws.replace(/[^a-z0-9]/g, '');
+        var starts = function (arr) { return k && arr.some(function (x) { return x.indexOf(k) === 0 || (ks && x.indexOf(ks) === 0); }); };
+        if (k && nw.indexOf(k) >= 0) sc += 14;
+        else if (starts(nw)) sc += 10;
+        else if (name.indexOf(w) >= 0 || name.indexOf(ws) >= 0) sc += 5;
+        else if (starts(ew)) sc += 4;
+        else if (extra.indexOf(w) >= 0) sc += 1;
+        else return;
+      }
+      if (nw[0] && words[0] && nw[0].indexOf(words[0].replace(/[^a-z0-9]/g, '')) === 0) sc += 3;
+      if (!p.sell) sc -= 2; if (p.pending) sc -= 1;
+      if (/^steps/i.test(p.path || '') && !/stair|step|tread|riser|landing|nosing|baluster/.test(q.toLowerCase())) sc -= 8;   // stair items only lead when the search is about stairs
+      out.push({ p: p, s: sc, n: name.length });
+    });
+    out.sort(function (a, b) { return b.s - a.s || a.n - b.n; });
+    return out.map(function (x) { return x.p; });
+  }
   function renderProdSearch(r) {
     var chips = el('prodChips'); chips.textContent = '';
     Object.keys(PROD_FILTERS).forEach(function (k) { var b = mk('button', { 'class': k === prodFilter ? 'on' : '' }); b.textContent = k; b.addEventListener('click', function () { prodFilter = k; renderProdSearch(r); }); chips.appendChild(b); });
     var q = el('prodSearch').value.trim().toLowerCase(), res = el('prodResults'); res.textContent = '';
     if (!CAT.length) return;
-    var words = q.split(/\s+/).filter(Boolean), f = PROD_FILTERS[prodFilter];
-    var hits = CAT.filter(function (p) { var s = (p.sku + ' ' + (p.species || '') + ' ' + (p.path || '')).toLowerCase(); return f(p) && words.every(function (w) { return s.indexOf(w) >= 0; }); });
-    hits.slice(0, 30).forEach(function (p) {
+    var f = PROD_FILTERS[prodFilter];
+    var hits = q ? prodSearchHits(q, f) : CAT.filter(f), others = [];
+    if (q && prodFilter !== 'All') others = prodSearchHits(q, function (p) { return !f(p); });   // a search also looks outside the tab
+    if (q && !hits.length && others.length) res.appendChild(mk('div', { 'class': 'caption' }, 'Nothing in ' + prodFilter + '. Matches in other products:'));
+    function hitBtn(p) {
       var b = mk('button', { 'class': 'pHit' });
       b.innerHTML = '<span></span><span class="caption"></span>';
       b.firstChild.textContent = p.pendingName || p.sku;
       b.lastChild.textContent = money(p.sell) + '/' + ({ SF: 'sq ft', LF: 'lin ft', EA: 'ea', SY: 'sq yd', HR: 'hr' }[p.unit] || p.unit) + (p.width ? ' · ' + fmtIn(p.width) : '') + (p.finish ? ' · ' + p.finish.toLowerCase() : '') + (p.pending ? ' · not in app yet' : '');
       b.addEventListener('click', function () { addLine(r, p); el('prodSearch').value = ''; renderProdSearch(r); });
       res.appendChild(b);
+    }
+    var nTab = others.length ? 15 : 30;
+    hits.slice(0, nTab).forEach(hitBtn);
+    if (hits.length > nTab) res.appendChild(mk('div', { 'class': 'caption' }, (hits.length - nTab) + ' more in ' + prodFilter + ': type more of the name.'));
+    if (others.length) {
+      if (hits.length) res.appendChild(mk('div', { 'class': 'caption', style: 'margin-top:6px' }, 'Other products:'));
+      others.slice(0, 15).forEach(hitBtn);
+      if (others.length > 15) res.appendChild(mk('div', { 'class': 'caption' }, (others.length - 15) + ' more: type more of the name.'));
+    }
+    if (!hits.length && !others.length) res.appendChild(mk('div', { 'class': 'caption' }, 'No product matches that.'));
+  }
+  // ---------- estimate PDF: real text in the layout Hardwood Hub reads (item table, room subtotals, Material/Labor/Tax/Total) ----------
+  function estimateModel() {
+    var Q = quoteOf();
+    function r2(v) { return Math.round((+v || 0) * 100) / 100; }
+    var taxPct = Math.max(0, parseFloat((el('pdfTax') || {}).value) || 0);
+    var M = { cust: (el('pdfCust') || {}).value || '', addr: (el('pdfAddr') || {}).value || '', title: (el('pdfName') || {}).value || '', rows: [], count: Q.lines.length };
+    var d = new Date(); M.date = (d.getMonth() + 1) + '/' + d.getDate() + '/' + d.getFullYear();
+    var groups = [], cur = null;
+    Q.lines.forEach(function (l) {
+      var key = l.box_rounding ? '#floor' : (l.level + '\u0001' + l.room);
+      if (!cur || cur.key !== key) { cur = { key: key, level: l.box_rounding ? '' : l.level, room: l.box_rounding ? 'Flooring order' : l.room, lines: [] }; groups.push(cur); }
+      cur.lines.push(l);
     });
-    if (hits.length > 30) res.appendChild(mk('div', { 'class': 'caption' }, (hits.length - 30) + ' more: type more of the name.'));
-    if (!hits.length) res.appendChild(mk('div', { 'class': 'caption' }, 'No match in ' + prodFilter + '.'));
+    var lv = {}; groups.forEach(function (g) { if (g.level) lv[g.level] = 1; });
+    var multi = Object.keys(lv).length > 1, lastLevel = null, mat = 0, lab = 0, taxBase = 0, grand = 0;
+    groups.forEach(function (g) {
+      if (multi && g.level && g.level !== lastLevel) { lastLevel = g.level; M.rows.push({ t: 'heading', text: g.level }); }
+      M.rows.push({ t: 'heading', text: g.room || 'Room' });
+      var sub = 0;
+      g.lines.forEach(function (l) {
+        var amt = r2(l.amount), qty = +l.quantity || 0;
+        sub += amt; grand += amt;
+        if (l.cat === 'labor') lab += amt; else mat += amt;
+        if (l.cat === 'material') taxBase += amt;
+        var desc = l.description || '';
+        if (l.allowance) desc = (desc ? desc + '. ' : '') + 'Allowance ' + l.hours_low + ' to ' + l.hours_high + ' hr, priced at ' + l.hours_low + ' hr';
+        if (l.waste_pct !== undefined && !l.box_rounding) desc = (desc ? desc + '. ' : '') + (+l.net_sqft).toFixed(1) + ' sq ft net + ' + l.waste_pct + ' pct waste';
+        M.rows.push({ t: 'item', item: l.sku + (l.part ? ' (' + l.part + ')' : ''), desc: desc, qty: l.unit === 'EA' || l.unit === 'HR' ? String(+qty.toFixed(2)) : qty.toFixed(2), unit: l.unit || '', price: money(r2(l.price)), amount: money(amt) });
+      });
+      M.rows.push({ t: 'sub', amount: money(r2(sub)) });
+    });
+    mat = r2(mat); lab = r2(lab); grand = r2(grand); var tax = r2(taxBase * taxPct / 100);
+    M.rows.push({ t: 'grand', amount: money(grand) });
+    M.rows.push({ t: 'tot', label: 'Material', amount: money(mat) });
+    M.rows.push({ t: 'tot', label: 'Labor', amount: money(lab) });
+    M.rows.push({ t: 'tot', label: 'Tax ' + taxPct + '%', amount: money(tax) });
+    M.rows.push({ t: 'tot', label: 'Total', amount: money(r2(mat + lab + tax)) });
+    return M;
+  }
+  var HELV = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+  var HELVB = [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584];
+  function pdfAscii(s) {
+    return String(s == null ? '' : s).replace(/[‘’]/g, "'").replace(/[“”″]/g, '"').replace(/[–—]/g, '-').replace(/×/g, 'x').replace(/·/g, '-').replace(/°/g, ' deg').replace(/½/g, '1/2').replace(/¼/g, '1/4').replace(/¾/g, '3/4').replace(/[^\x20-\x7e]/g, '');
+  }
+  function textW(s, size, bold) { var t = bold ? HELVB : HELV, w = 0; for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); w += t[c - 32] || 556; } return w * size / 1000; }
+  function wrapText(s, width, size, bold) {
+    var words = pdfAscii(s).split(/\s+/).filter(Boolean), lines = [], line = '';
+    words.forEach(function (w) {
+      var tryL = line ? line + ' ' + w : w;
+      if (textW(tryL, size, bold) <= width || !line) { line = tryL; } else { lines.push(line); line = w; }
+      while (textW(line, size, bold) > width && line.length > 1) { var k = line.length - 1; while (k > 1 && textW(line.slice(0, k), size, bold) > width) k--; lines.push(line.slice(0, k)); line = line.slice(k); }
+    });
+    if (line) lines.push(line);
+    return lines.length ? lines : [''];
+  }
+  function estimatePdf(M) {
+    var W = 612, H = 792, L = 36, R = 576, FS = 9, LH = 11.5;
+    var C = { item: [L + 4, 194], desc: [200, 380], qtyR: 432, unit: 438, priceR: 516, amtR: 572 };
+    var pages = [], ops = null, y = 0;
+    function esc(s) { return s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)'); }
+    function txt(x, yy, s, bold, size) { s = pdfAscii(s); if (!s) return; ops.push('BT /' + (bold ? 'F2' : 'F1') + ' ' + (size || FS) + ' Tf ' + x.toFixed(2) + ' ' + yy.toFixed(2) + ' Td (' + esc(s) + ') Tj ET'); }
+    function txtR(xr, yy, s, bold, size) { s = pdfAscii(s); txt(xr - textW(s, size || FS, bold), yy, s, bold, size); }
+    function line(x1, y1, x2, y2, w) { ops.push((w || 0.5) + ' w ' + x1 + ' ' + y1.toFixed(2) + ' m ' + x2 + ' ' + y2.toFixed(2) + ' l S'); }
+    function header() {
+      txt(C.item[0], y, 'ITEM', true, 8); txt(C.desc[0], y, 'DESCRIPTION', true, 8); txtR(C.qtyR, y, 'QTY', true, 8); txt(C.unit, y, 'UNIT', true, 8); txtR(C.priceR, y, 'PRICE', true, 8); txtR(C.amtR, y, 'AMOUNT', true, 8);
+      line(L, y - 4, R, y - 4, 1); y -= 18;
+    }
+    function newPage(first) {
+      ops = []; pages.push(ops); y = H - 40;
+      if (first) {
+        txt(L, y, 'Ann Arbor Hardwoods', true, 10); txtR(R, y, M.title || 'Floorplan takeoff', true, 10); y -= 12;
+        txt(L, y, '4630 Freedom Dr., Suite 2, Ann Arbor, MI 48108'); txtR(R, y, 'Date ' + M.date); y -= 11;
+        txt(L, y, '734-604-3786 - annarborhardwoods.com'); txtR(R, y, 'Prepared by Michael Cornaire'); y -= 26;
+        if (M.cust || M.addr) { txt(L, y, 'Bill To', true); y -= 11; if (M.cust) { txt(L, y, M.cust); y -= 11; } if (M.addr) { txt(L, y, M.addr); y -= 11; } y -= 14; }
+        txt(L, y, 'Project summary', true); y -= 20;
+      }
+      header();
+    }
+    function need(h) { if (y - h < 50) newPage(false); }
+    newPage(true);
+    M.rows.forEach(function (r) {
+      if (r.t === 'heading') { need(60); y -= 14; txt(C.item[0], y, r.text, true); y -= 30; }
+      else if (r.t === 'item') {
+        var a = wrapText(r.item, C.item[1] - C.item[0], FS), b = wrapText(r.desc, C.desc[1] - C.desc[0], FS), n = Math.max(a.length, b.length);
+        need(n * LH + 4);
+        for (var i = 0; i < n; i++) {
+          if (a[i]) txt(C.item[0], y, a[i]); if (b[i]) txt(C.desc[0], y, b[i]);
+          if (i === 0) { txtR(C.qtyR, y, r.qty); txt(C.unit, y, r.unit); txtR(C.priceR, y, r.price); txtR(C.amtR, y, r.amount); }
+          y -= LH;
+        }
+        y -= 4;
+      }
+      else if (r.t === 'sub' || r.t === 'grand') { need(r.t === 'grand' ? 110 : 30); y -= r.t === 'grand' ? 14 : 2; line(C.priceR + 8, y + 9, R, y + 9); txtR(C.amtR, y, r.amount, true); y -= 20; }
+      else if (r.t === 'tot') { need(16); txtR(C.priceR, y, r.label, true); txtR(C.amtR, y, r.amount, true); y -= 14; }
+    });
+    if (!M.count) { txt(L, y - 10, 'No products on the plan yet.'); }
+    pages.forEach(function (p, i) { ops = p; txtR(R, 24, 'Page ' + (i + 1) + ' of ' + pages.length, false, 7); });
+    // assemble the file
+    var objs = [], np = pages.length;
+    objs[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+    var kids = []; for (var i = 0; i < np; i++) kids.push((5 + i * 2) + ' 0 R');
+    objs[2] = '<< /Type /Pages /Kids [' + kids.join(' ') + '] /Count ' + np + ' >>';
+    objs[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+    objs[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
+    pages.forEach(function (p, i) {
+      var content = p.join('\n'), pn = 5 + i * 2;
+      objs[pn] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' + (pn + 1) + ' 0 R >>';
+      objs[pn + 1] = '<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream';
+    });
+    var out = '%PDF-1.4\n', offs = [];
+    for (var k = 1; k < objs.length; k++) { offs[k] = out.length; out += k + ' 0 obj\n' + objs[k] + '\nendobj\n'; }
+    var xref = out.length;
+    out += 'xref\n0 ' + objs.length + '\n0000000000 65535 f \n';
+    for (k = 1; k < objs.length; k++) out += ('0000000000' + offs[k]).slice(-10) + ' 00000 n \n';
+    out += 'trailer\n<< /Size ' + objs.length + ' /Root 1 0 R /Info << /Title (' + esc(pdfAscii(M.title || 'Floorplan takeoff')) + ') /Producer (AAH Floorplan) >> >>\nstartxref\n' + xref + '\n%%EOF\n';
+    var bytes = new Uint8Array(out.length); for (k = 0; k < out.length; k++) bytes[k] = out.charCodeAt(k) & 255;
+    return bytes;
+  }
+  // Hands the person a file: through the Claude artifact viewer when the page runs there, otherwise a normal download.
+  var dlNs = null;
+  try { if (window.claude && window.claude.use) window.claude.use('downloads').then(function (n) { dlNs = n; }, function () {}); } catch (e) { /* not in the viewer */ }
+  function saveFile(name, blob, done) {
+    function plain() {
+      try {
+        var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000); done && done(true);
+      } catch (e) { done && done(false); }
+    }
+    if (dlNs && dlNs.save) { dlNs.save({ filename: name, data: blob }).then(function () { done && done(true); }, function (e) { if (e && /cancel|declin|abort/i.test(String(e.code || e.message || e))) { done && done(false, 'cancelled'); } else plain(); }); }
+    else plain();
+  }
+  function pdfFileName(M) {
+    var base = (M.cust || M.title || 'floorplan-takeoff').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'floorplan-takeoff';
+    var d = new Date(), pad = function (n) { return ('0' + n).slice(-2); };
+    return base + '-' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.pdf';
   }
   function renderQuote() {
     var host = el('quoteBody'); if (!host) return;
@@ -4649,7 +4910,7 @@
   var ICONS = {
     back: '<path d="M15 5l-7 7 7 7"/>', file: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/>',
     image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/>',
-    draw: '<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>', measure: '<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>',
+    draw: '<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>', rect: '<rect x="4" y="6" width="16" height="12" rx="1"/><path d="M4 6l-1-1M20 18l1 1"/>', measure: '<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>',
     stairs: '<path d="M4 20h5v-5h5v-5h6"/>', level: '<path d="M12 4l8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4"/><path d="M4 16l8 4 8-4"/>',
     rooms: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="5" cy="6" r="1"/><circle cx="5" cy="12" r="1"/><circle cx="5" cy="18" r="1"/>',
     quote: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
@@ -4664,12 +4925,12 @@
     var bb = mk('div', { id: 'buildBar' },
       '<button id="bImport">Add PDF or image</button><button id="bScale" class="hidden">Set scale</button>' +
       '<button id="bConnect">Connect laser</button><button id="bReset" class="hidden">Reset laser</button><span id="barLaser">Laser not connected</span>' +
-      '<span class="spacer"></span><select id="bLevel" aria-label="Level"></select><button id="bStairs">+ Add stairs</button><button id="bDraw">Draw room or rectangle</button>' +
+      '<span class="spacer"></span><select id="bLevel" aria-label="Level"></select><button id="bStairs">+ Add stairs</button><button id="bDraw">Draw room or rectangle</button><button id="bRect">Drag a rectangle</button>' +
       '<button id="toEdit" class="primary">Edit plan &rarr;</button>');
     var eb = mk('div', { id: 'editBar' },
       '<span class="grp">' + tb('toBuild', 'back', 'Build') + '</span>' +
       '<span class="grp">' + tb('menu-file', 'file', 'File') + tb('menu-image', 'image', 'Image') + '</span>' +
-      '<span class="grp">' + tb('eDraw', 'draw', 'Draw') + tb('eMeasure', 'measure', 'Measure') + tb('menu-stairs', 'stairs', 'Stairs') + '</span>' +
+      '<span class="grp">' + tb('eDraw', 'draw', 'Draw') + tb('eRect', 'rect', 'Rectangle') + tb('eMeasure', 'measure', 'Measure') + tb('menu-stairs', 'stairs', 'Stairs') + '</span>' +
       '<span class="grp">' + tb('menu-levels', 'level', 'Level') + tb('menu-view', 'rooms', 'Rooms') + '</span>' +
       '<span class="grp">' + tb('menu-quote', 'quote', 'Quote') + tb('menu-templates', 'tpl', 'Templates') + '</span>' +
       '<span class="sum" id="eSum"></span>');
@@ -4684,7 +4945,9 @@
       '<button id="mRemove">Remove</button><button id="mEdit">Edit &rarr;</button></div>'));
     side.appendChild(el('measureDock'));
     stage.appendChild(el('plan')); stage.appendChild(el('underlay'));
-    var chip = mk('div', { id: 'ulChip', 'class': 'hidden' }, '<button id="ulExpand" title="Show details">&#9650;</button><span id="ulChipText"></span><button id="ulX">&times;</button>');
+    var chip = mk('div', { id: 'ulChip', 'class': 'hidden' }, '<button id="ulExpand" title="Show details">&#9650;</button><span id="ulChipText"></span>' +
+      '<span id="rectType" class="hidden"><span class="caption">or type</span><input id="crL" type="text" autocomplete="off" placeholder="Length" aria-label="Rectangle length, top to bottom"><span class="caption">by</span><input id="crW" type="text" autocomplete="off" placeholder="Width" aria-label="Rectangle width, left to right"><button id="crAdd">Add</button></span>' +
+      '<button id="ulX">&times;</button>');
     stage.appendChild(chip);
     var zb = mk('div', { id: 'zoomBox' }); ['zoomOut', 'zoomIn', 'zoomFit'].forEach(function (id) { zb.appendChild(el(id)); }); stage.appendChild(zb);
     MENUS.forEach(function (m) {
@@ -4701,8 +4964,15 @@
     put('stairs', [el('stairsCard')]);
     var scl = mk('label', { 'class': 'row', style: 'gap:6px' }, '<input type="checkbox" id="showScopes" checked> <span>Show the scope letters legend on the plan</span>');
     put('view', [scl, el('roomsCard'), el('tips')]);
-    var qh = mk('div', { 'class': 'row', style: 'gap:6px' }, '<button id="qCosts">Show my costs</button><button id="qCsv">Copy lines (CSV)</button>');
-    put('quote', [qh, mk('div', { id: 'quoteBody' })]);
+    var qh = mk('div', { 'class': 'row', style: 'gap:6px' }, '<button id="qCosts">Show my costs</button><button id="qCsv">Copy lines (CSV)</button><button id="qPdf" class="primary">Save as PDF</button><span id="pdfMsgQ" class="caption"></span>');
+    var qp = mk('div', { 'class': 'card', id: 'pdfInfo', style: 'display:grid;gap:6px;margin:8px 0' },
+      '<b>For the PDF</b>' +
+      '<label class="row" style="gap:6px">Customer <input id="pdfCust" type="text" autocomplete="off" style="flex:1"></label>' +
+      '<label class="row" style="gap:6px">Address <input id="pdfAddr" type="text" autocomplete="off" style="flex:1"></label>' +
+      '<label class="row" style="gap:6px">Estimate name <input id="pdfName" type="text" autocomplete="off" style="flex:1" placeholder="e.g. Main floor refinish"></label>' +
+      '<label class="row" style="gap:6px">Sales tax % on materials <input id="pdfTax" type="number" step="0.01" min="0" value="6" style="width:90px"></label>' +
+      '<span class="caption">Tax is on material lines only (not labor, labor and materials, or freight). The PDF is laid out like a Measure Square estimate: attach it to the estimate in Hardwood Hub and it reads the lines and totals.</span>');
+    put('quote', [qh, qp, mk('div', { id: 'quoteBody' })]);
     el('panel-quote').classList.add('wide');
     put('templates', [mk('div', { id: 'tplBody' })]); el('panel-templates').classList.add('wide');
     // the room panel (edit plan)
@@ -4732,7 +5002,17 @@
     }
     el('ulExpand').addEventListener('click', function () { ulOpen = true; renderUnderlay(); });
     el('ulChipText').addEventListener('click', function () { ulOpen = true; renderUnderlay(); });
-    el('ulX').addEventListener('click', function () { if (bgMode) setBgMode(null); bgNote = null; render(); });
+    el('ulX').addEventListener('click', function () { if (rectMode && !bgNote) { setRectMode(false); return; } if (bgMode) setBgMode(null); bgNote = null; renderUnderlay(); render(); });
+    function typedRect() {                               // a rectangle from the two boxes in the Rectangle bar
+      el('rectL').value = el('crL').value; el('rectW').value = el('crW').value;
+      var l = parseLength(el('crL').value), w = parseLength(el('crW').value);
+      if (!l || !w) { (l ? el('crW') : el('crL')).focus(); bgNote = { text: 'Type both sizes, like 14\' 6" and 12\'.', bad: true }; renderUnderlay(); return; }
+      addRectRoom(); el('crL').value = ''; el('crW').value = ''; el('crL').focus();
+    }
+    el('crAdd').addEventListener('click', typedRect);
+    ['crL', 'crW'].forEach(function (id) { el(id).addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (id === 'crL' && !el('crW').value) el('crW').focus(); else typedRect(); } }); });
+    el('bRect').addEventListener('click', function () { showMenu(null); setRectMode(!rectMode); renderShell(); });
+    el('eRect').addEventListener('click', function () { showMenu(null); setRectMode(!rectMode); renderShell(); });
     el('bScale').addEventListener('click', toolBtn('scale', function () { el('scaleMode').click(); }));
     el('bConnect').addEventListener('click', connect);
     el('bReset').addEventListener('click', resetLaser);
@@ -4782,6 +5062,12 @@
       var txt = csv.join('\n');
       function done(ok) { el('qCsv').textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(function () { el('qCsv').textContent = 'Copy lines (CSV)'; }, 2000); }
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { done(true); }, function () { done(false); }); else done(false);
+    });
+    el('qPdf').addEventListener('click', function () {
+      var msg = el('pdfMsgQ'), M = estimateModel(), name = pdfFileName(M);
+      if (!M.count) { msg.textContent = 'Add products to the rooms first.'; return; }
+      var blob = new Blob([estimatePdf(M)], { type: 'application/pdf' });
+      saveFile(name, blob, function (ok, why) { msg.textContent = ok ? 'Saved ' + name : why === 'cancelled' ? 'Not saved.' : 'Could not save the PDF here.'; setTimeout(function () { msg.textContent = ''; }, 6000); });
     });
     renderCatInfo('');
     el('iClose').addEventListener('click', function () { selectedId = null; render(); });
@@ -4851,6 +5137,7 @@
     el('bConnect').classList.toggle('hidden', connected || el('connect').disabled);
     el('bReset').classList.toggle('hidden', !device);
     el('bDraw').classList.toggle('on', bgMode === 'trace'); el('eDraw').classList.toggle('on', bgMode === 'trace'); el('eMeasure').classList.toggle('on', bgMode === 'measure');
+    el('bRect').classList.toggle('on', rectMode); el('eRect').classList.toggle('on', rectMode);
     el('bScale').classList.toggle('on', bgMode === 'scale'); el('menu-image').classList.toggle('on', openMenu === 'image' || bgMode === 'auto');
     el('menu-levels').querySelector('span').textContent = curLevel.name || 'Level';
     var t = totalsOf(rooms), ns = curLevel.stairs.length;
@@ -4868,6 +5155,10 @@
     el('iStats').innerHTML = statsHtml(r); el('mStats').innerHTML = statsHtml(r);
     var sig = r.id + '|' + JSON.stringify(r.openings || []) + '|' + cornersOf(r).length;
     renderProducts(r);
+    var mi = el('multiInfo'), ids = selIds();
+    if (!mi) { mi = mk('div', { id: 'multiInfo', 'class': 'pWarn', style: 'margin-bottom:8px;color:var(--text)' }); el('inspector').insertBefore(mi, el('inspector').firstChild); }
+    if (ids.length > 1) { var ta = 0; ids.forEach(function (id) { var q = byId(id); if (q) ta += measuresOf(q).area; }); mi.textContent = ids.length + ' rooms selected, ' + ta.toFixed(1) + ' sq ft together. Drag any of them to move them all. Shift+click adds or removes a room, Esc clears, Delete twice removes them. The panel shows ' + r.name + '.'; mi.classList.remove('hidden'); }
+    else mi.classList.add('hidden');
     if (sig !== insSig) { var host = el('iOpenList'); host.textContent = ''; (r.openings || []).forEach(function (o, i) { host.appendChild(openRow(r, o, i)); }); insSig = sig; }
     el('iDoor').classList.toggle('on', !!(openMode && openMode.kind === 'door')); el('iOpen').classList.toggle('on', !!(openMode && openMode.kind === 'opening'));
     el('iOpenHint').textContent = openMode ? 'Tap the spot on a wall of ' + r.name + ' where it goes. Esc cancels.' : ((r.openings || []).length ? '' : 'Tap + Door, then tap the wall where it goes.');
@@ -4900,10 +5191,8 @@
   el('savePlan').addEventListener('click', function () {
     var blob = new Blob([JSON.stringify(serialize(), null, 2)], { type: 'application/json' });
     var a = document.createElement('a'), d = new Date(), pad = function (n) { return ('0' + n).slice(-2); };
-    a.href = URL.createObjectURL(blob); a.download = 'floorplan-' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.json';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
-    el('copyMsg').textContent = 'Saved ' + a.download; setTimeout(function () { el('copyMsg').textContent = ''; }, 4000);
+    var nm = 'floorplan-' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.json';
+    saveFile(nm, blob, function (ok) { el('copyMsg').textContent = ok ? 'Saved ' + nm : 'Not saved'; setTimeout(function () { el('copyMsg').textContent = ''; }, 4000); });
   });
   el('openPlan').addEventListener('click', function () { el('openFile').click(); });
   el('openFile').addEventListener('change', function () {
@@ -4978,7 +5267,7 @@
   el('rotApply').addEventListener('click', rotTyped);
   el('rotDeg').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); rotTyped(); } });
   el('rectAdd').addEventListener('click', addRectRoom);
-  ['rectW', 'rectL'].forEach(function (id) { el(id).addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); addRectRoom(); } }); });
+  ['rectW', 'rectL'].forEach(function (id) { el(id).addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (id === 'rectL' && !el('rectW').value) el('rectW').focus(); else addRectRoom(); } }); });
   el('traceUndo').addEventListener('click', traceUndo);
   el('traceCancel').addEventListener('click', function () { setBgMode(null); render(); });
   el('checkLen').addEventListener('input', updateCheck);
@@ -5194,11 +5483,16 @@
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, function () { el('copyMsg').textContent = 'Copy blocked by the browser'; });
     else el('copyMsg').textContent = 'Copy not available here';
   });
+  function typing(e) { var t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable); }
+  document.addEventListener('keyup', function (e) { if (e.code === 'Space' && spaceDown) { spaceDown = false; if (!panning) el('plan').style.cursor = 'default'; } });
   document.addEventListener('keydown', function (e) {
+    if (e.code === 'Space' && !typing(e) && appMode === 'edit') { if (!spaceDown) { spaceDown = true; el('plan').style.cursor = 'grab'; } e.preventDefault(); return; }
     if (e.key === 'Escape' && pdfOpen()) { if (pdfStep === 2 && s2 && s2.mode) { s2.mode = null; s2.pts = []; s2Refresh(); } else closePdfModal(); return; }
     if (e.key === 'Escape' && bgMode === 'auto' && (bgPts.length || autoTool !== 'rooms')) { bgPts = []; bgHover = null; autoTool = 'rooms'; render(); return; }
     if (e.key === 'Escape' && bgMode) { setBgMode(null); render(); return; }
     if (e.key === 'Escape' && bgNote) { bgNote = null; renderUnderlay(); }
+    else if (e.key === 'Escape' && rectMode) { setRectMode(false); renderShell(); }
+    else if (e.key === 'Escape' && selSet.length > 1) { selSet = []; render(); }
     if (e.key === 'Escape' && openMode) { openMode = null; el('plan').style.cursor = 'default'; bgNote = null; render(); return; }
     if (e.key === 'Escape' && openMenu) { showMenu(null); return; }
     if (e.key === 'Escape' && (dotsMode || selDot || cutMode)) { dotsMode = false; cutMode = false; selDot = null; render(); return; }
@@ -5213,8 +5507,9 @@
       return;
     }
     if ((e.key === 'Delete' || e.key === 'Backspace') && !bgMode) {   // Delete twice removes the selected room (or stair set)
-      var dRoom = byId(selectedId), dSt = selStair !== null && curLevel.stairs.filter(function (q) { return q.id === selStair; })[0];
-      if (dRoom && dRoom.closed) delTarget('room', dRoom.id, dRoom.name);
+      var dRoom = byId(selectedId), dSt = selStair !== null && curLevel.stairs.filter(function (q) { return q.id === selStair; })[0], dIds = selIds();
+      if (dIds.length > 1) delTarget('rooms', dIds.join(','), dIds.length + ' rooms');
+      else if (dRoom && dRoom.closed) delTarget('room', dRoom.id, dRoom.name);
       else if (dSt) delTarget('stair', dSt.id, dSt.name || 'these stairs');
       else return;
       e.preventDefault(); return;
@@ -5287,6 +5582,8 @@
     onChange: function (fn) { if (typeof fn === 'function') changeCbs.push(fn); }
   };
   window.__sketch = {
+    screenOf: function (x, y) { var q = toScreen({ x: x, y: y }), c = el('plan').getBoundingClientRect(); return { x: q.x + c.left, y: q.y + c.top }; },
+    cornersOf: function () { return cornersOf(byId(selectedId)); },
     patStartScreen: function () { var r = byId(selectedId); if (!r) return null; var q = toScreen(patternPlan(r).start), c = el('plan').getBoundingClientRect(); return { x: q.x + c.left, y: q.y + c.top }; },
     parseLength: parseLength, formatFeetInches: formatFeetInches, polygonArea: polygonArea,
     plan: planData, serialize: serialize, deserialize: function (o) { deserialize(o); render(); }, levels: function () { return levels.map(function (l) { return l.name; }); },
@@ -5304,7 +5601,7 @@
     auto: function () { return { foot: autoSt && autoSt.foot ? autoSt.foot.area : null, divs: curBg() ? autoDivs(curBg()).length : 0, labels: curBg() && curBg()._lab ? curBg()._lab.map(function (l) { return { name: l.name, x: l.x, y: l.y }; }) : null, thr: autoSt ? autoSt.thr : null, walls: autoSt && autoSt.wall ? autoSt.wall.reduce(function (n, v) { return n + v; }, 0) : null, cands: autoCands.map(function (c) { return { n: c.n, area: c.area, sel: c.sel, pts: c.poly.length, poly: c.poly, name: c.name || '', names: (c.names || []).map(function (l) { return l.name; }) }; }) }; },
     zoomState: function () { return { k: zoom.k, dx: zoom.dx, dy: zoom.dy }; },
     toScreen: function (p) { var s = toScreen(p); return { x: s.x, y: s.y }; },
-    cornersOf: function (id) { return cornersOf(byId(id)); },
+    cornersOf: function () { return cornersOf(byId(selectedId)); },
     rotate: function (id, d) { selectedId = id; doRotate(d); return cornersOf(byId(id)); },
     feed: function (ft) { addLength(ft); return { pending: pending, needStart: needStart }; },
     addRect: function (w, l) { el('rectW').value = w; el('rectL').value = l; addRectRoom(); return selectedId; },
