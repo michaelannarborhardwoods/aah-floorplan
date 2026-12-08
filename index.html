@@ -5111,7 +5111,8 @@
     var taxPct = Math.max(0, parseFloat((el('pdfTax') || {}).value) || 0);
     var M = { cust: (el('pdfCust') || {}).value || '', addr: (el('pdfAddr') || {}).value || '', title: (el('pdfName') || {}).value || '', rows: [], count: Q.lines.length };
     var d = new Date(); M.date = (d.getMonth() + 1) + '/' + d.getDate() + '/' + d.getFullYear();
-    var groups = [], cur = null;
+    var groups = [], cur = null, colOf = {};
+    Q.levels.forEach(function (L) { L.rooms.forEach(function (R) { colOf[L.name + '\u0001' + R.name] = R.color; }); });
     Q.lines.forEach(function (l) {
       var key = l.box_rounding ? '#floor' : (l.level + '\u0001' + l.room);
       if (!cur || cur.key !== key) { cur = { key: key, level: l.box_rounding ? '' : l.level, room: l.box_rounding ? 'Flooring order' : l.room, lines: [] }; groups.push(cur); }
@@ -5121,19 +5122,20 @@
     var multi = Object.keys(lv).length > 1, lastLevel = null, mat = 0, lab = 0, taxBase = 0, grand = 0;
     groups.forEach(function (g) {
       if (multi && g.level && g.level !== lastLevel) { lastLevel = g.level; M.rows.push({ t: 'heading', text: g.level }); }
-      M.rows.push({ t: 'heading', text: g.room || 'Room' });
-      var sub = 0;
+      var gc = g.key === '#floor' ? '#8a8a8a' : (colOf[g.key] || '#8a8a8a');
+      M.rows.push({ t: 'heading', text: g.room || 'Room', color: gc });
+      var sub = 0, gm = 0, gl = 0;
       g.lines.forEach(function (l) {
         var qty = +(+l.quantity || 0).toFixed(2), amt = r2(qty * (+l.price || 0));   // amount from the printed quantity, so every line checks out to the cent
         sub += amt; grand += amt;
-        if (l.cat === 'labor') lab += amt; else mat += amt;
+        if (l.cat === 'labor') { lab += amt; gl += amt; } else { mat += amt; gm += amt; }
         if (l.cat === 'material') taxBase += amt;
         var desc = l.description || '';
         if (l.allowance) desc = (desc ? desc + '. ' : '') + 'Allowance ' + l.hours_low + ' to ' + l.hours_high + ' hr, priced at ' + l.hours_low + ' hr';
         if (l.waste_pct !== undefined && !l.box_rounding) desc = (desc ? desc + '. ' : '') + (+l.net_sqft).toFixed(1) + ' sq ft net + ' + l.waste_pct + ' pct waste';
-        M.rows.push({ t: 'item', item: l.sku + (l.part ? ' (' + l.part + ')' : ''), desc: desc, qty: l.unit === 'EA' || l.unit === 'HR' ? String(+qty.toFixed(2)) : qty.toFixed(2), unit: l.unit || '', price: money(r2(l.price)), amount: money(amt) });
+        M.rows.push({ t: 'item', item: l.sku + (l.part ? ' (' + l.part + ')' : ''), desc: desc, qty: l.unit === 'EA' || l.unit === 'HR' ? String(+qty.toFixed(2)) : qty.toFixed(2), unit: l.unit || '', price: money(r2(l.price)), amount: money(amt), color: gc });
       });
-      M.rows.push({ t: 'sub', amount: money(r2(sub)) });
+      M.rows.push({ t: 'sub', amount: money(r2(sub)), color: gc, split: g.key === '#floor' ? '' : (g.room || 'Room') + ' total: material ' + money(r2(gm)) + ', labor ' + money(r2(gl)) });
     });
     mat = r2(mat); lab = r2(lab); grand = r2(grand); var tax = r2(taxBase * taxPct / 100);
     M.rows.push({ t: 'grand', amount: money(grand) });
@@ -5163,14 +5165,14 @@
   }
   function estimatePdf(M) {
     var W = 612, H = 792, L = 36, R = 576, FS = 9, LH = 11.5;
-    var C = { item: [L + 4, 194], desc: [200, 380], qtyR: 432, unit: 438, priceR: 516, amtR: 572 };
+    var C = { item: [L + 12, 204], desc: [210, 420], qtyR: 470, unit: 476, priceR: 516, amtR: 568 };   // no unit price column: customers see the line total
     var pages = [], ops = null, y = 0;
     function esc(s) { return s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)'); }
     function txt(x, yy, s, bold, size) { s = pdfAscii(s); if (!s) return; ops.push('BT /' + (bold ? 'F2' : 'F1') + ' ' + (size || FS) + ' Tf ' + x.toFixed(2) + ' ' + yy.toFixed(2) + ' Td (' + esc(s) + ') Tj ET'); }
     function txtR(xr, yy, s, bold, size) { s = pdfAscii(s); txt(xr - textW(s, size || FS, bold), yy, s, bold, size); }
     function line(x1, y1, x2, y2, w) { ops.push((w || 0.5) + ' w ' + x1 + ' ' + y1.toFixed(2) + ' m ' + x2 + ' ' + y2.toFixed(2) + ' l S'); }
     function header() {
-      txt(C.item[0], y, 'ITEM', true, 8); txt(C.desc[0], y, 'DESCRIPTION', true, 8); txtR(C.qtyR, y, 'QTY', true, 8); txt(C.unit, y, 'UNIT', true, 8); txtR(C.priceR, y, 'PRICE', true, 8); txtR(C.amtR, y, 'AMOUNT', true, 8);
+      txt(C.item[0], y, 'ITEM', true, 8); txt(C.desc[0], y, 'DESCRIPTION', true, 8); txtR(C.qtyR, y, 'QTY', true, 8); txt(C.unit, y, 'UNIT', true, 8); txtR(C.amtR, y, 'AMOUNT', true, 8);
       line(L, y - 4, R, y - 4, 1); y -= 18;
     }
     function newPage(first) {
@@ -5185,18 +5187,30 @@
       header();
     }
     function need(h) { if (y - h < 50) newPage(false); }
+    function rgb(h) { var m = /^#?([0-9a-f]{6})$/i.exec(h || ''); var n = m ? parseInt(m[1], 16) : 0x8a8a8a; return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
+    function band(idx, top, bot, col, a) {                // room color behind a block (light tint) with a solid bracket on the left; drawn under the text
+      if (!col) return; var c = rgb(col), t = c.map(function (v) { return (1 - (1 - v) * a).toFixed(3); });
+      ops.splice(idx, 0, t.join(' ') + ' rg ' + L + ' ' + bot.toFixed(2) + ' ' + (R - L) + ' ' + (top - bot).toFixed(2) + ' re f',
+        c.map(function (v) { return v.toFixed(3); }).join(' ') + ' rg ' + L + ' ' + bot.toFixed(2) + ' 5 ' + (top - bot).toFixed(2) + ' re f 0 0 0 rg');
+    }
     newPage(true);
     M.rows.forEach(function (r) {
-      if (r.t === 'heading') { need(60); y -= 14; txt(C.item[0], y, r.text, true); y -= 30; }
+      if (r.t === 'heading') { need(60); y -= 14; var hi = ops.length, top = y + 13; txt(C.item[0], y, r.text, true, 10); band(hi, top, y - 6, r.color, 0.22); band(hi, y - 6, y - 30 + 9, r.color, 0.07); y -= 30; }
       else if (r.t === 'item') {
         var a = wrapText(r.item, C.item[1] - C.item[0], FS), b = wrapText(r.desc, C.desc[1] - C.desc[0], FS), n = Math.max(a.length, b.length);
-        need(n * LH + 4);
+        need(n * LH + 4); var ii = ops.length, itop = y + 9;
         for (var i = 0; i < n; i++) {
           if (a[i]) txt(C.item[0], y, a[i]); if (b[i]) txt(C.desc[0], y, b[i]);
-          if (i === 0) { txtR(C.qtyR, y, r.qty); txt(C.unit, y, r.unit); txtR(C.priceR, y, r.price); txtR(C.amtR, y, r.amount); }
+          if (i === 0) { txtR(C.qtyR, y, r.qty); txt(C.unit, y, r.unit); txtR(C.amtR, y, r.amount); }
           y -= LH;
         }
-        y -= 4;
+        y -= 4; band(ii, itop, y + 9, r.color, 0.07);
+      }
+      else if (r.t === 'sub' && r.color) {                // room total: the lone amount Hub reads as the subtotal, then the material/labor split under it
+        need(46); y -= 2; var si = ops.length, stop = y + 9;
+        line(C.priceR + 8, y + 9, R, y + 9); txtR(C.amtR, y, r.amount, true); y -= 13;
+        if (r.split) { txt(C.desc[0], y, r.split, true, 8); y -= 6; } else y -= 2;
+        band(si, stop, y, r.color, 0.22); y -= 22;
       }
       else if (r.t === 'sub' || r.t === 'grand') { need(r.t === 'grand' ? 110 : 30); y -= r.t === 'grand' ? 14 : 2; line(C.priceR + 8, y + 9, R, y + 9); txtR(C.amtR, y, r.amount, true); y -= 20; }
       else if (r.t === 'tot') { need(16); txtR(C.priceR, y, r.label, true); txtR(C.amtR, y, r.amount, true); y -= 14; }
