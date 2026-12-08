@@ -233,9 +233,11 @@
   .qNote td { color: var(--muted); font-size: 12px; border-bottom: 0; }
   .qTot td { font-weight: 600; } .qGrand td { font-size: 15px; }
   .qSum { margin-bottom: 14px; } .qSum td:last-child { text-align: right; white-space: nowrap; } .qSubRoom td { border-top: 1px solid var(--line); padding-bottom: 8px; }
-  .qTable tr.qRc td { background: var(--rc-bg); } .qTable tr.qRc td:first-child { box-shadow: inset 4px 0 0 var(--rc); }
+  .qTable tr.qRc td { background: var(--rc-bg); } .qTable tr.qRc td:first-child { box-shadow: inset 7px 0 0 var(--rc); padding-left: 14px; }
   .qTable tr.qRc.qRoom td { background: var(--rc-hd); color: var(--fg, inherit); font-size: 14px; font-weight: 700; padding-top: 7px; padding-bottom: 7px; }
-  .qTable tr.qRc.qRoom td:first-child { box-shadow: inset 4px 0 0 var(--rc); }
+  .qTable tr.qRc.qRoom td:first-child { box-shadow: inset 7px 0 0 var(--rc); border-top-left-radius: 6px; }
+  .qTable tr.qRc.qSubRoom td:first-child { border-bottom-left-radius: 6px; }
+  .qTable tr.qGap td { height: 12px; padding: 0; border: 0; }
   .qTable tr.qRc.qSubRoom td { background: var(--rc-hd); }
   .qTable tr.qStep td { font-weight: 700; font-size: 12px; padding-top: 6px; }
   .qChip { display: inline-block; min-width: 16px; padding: 0 4px; margin-right: 6px; border-radius: 4px; font-size: 11px; font-weight: 700; text-align: center; line-height: 16px; }
@@ -5311,6 +5313,7 @@
         });
         var rsp = roomSplit(L, R);
         tr([R.name + ' total', 'Material ' + money(rsp.mat) + ' · Labor ' + labTxt(rsp, R), '', rng(roomLo(L, R), roomLo(L, R) + (R.hourHi - R.hourLo))], 'qTot qSubRoom', R);
+        tr(['', '', '', ''], 'qGap');
       });
     });
     var fk = Object.keys(Q.floors);
