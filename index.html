@@ -4929,6 +4929,15 @@
     if (!hits.length && !others.length) res.appendChild(mk('div', { 'class': 'caption' }, 'No product matches that.'));
   }
   // ---------- estimate PDF: real text in the layout Hardwood Hub reads (item table, room subtotals, Material/Labor/Tax/Total) ----------
+  function laborDiscount(lab) {                         // labor-only discount: "$500", "500" or "10%"; never more than the labor
+    var raw = ((el('pdfDisc') || {}).value || '').trim(), why = ((el('pdfDiscWhy') || {}).value || '').trim(), m = el('pdfDiscMsg');
+    if (!raw) { if (m) m.textContent = ''; return { amt: 0, label: '' }; }
+    var pct = /%\s*$/.test(raw), v = parseFloat(raw.replace(/[$,%\s]/g, ''));
+    if (!(v > 0)) { if (m) m.textContent = 'Type a dollar amount like $500 or a percent like 10%.'; return { amt: 0, label: '' }; }
+    var amt = pct ? lab * Math.min(v, 100) / 100 : v; amt = Math.round(Math.min(amt, lab) * 100) / 100;
+    if (m) m.textContent = !pct && v > lab ? 'Capped at the labor total, ' + money(lab) + '.' : '';
+    return { amt: amt, label: 'Discount' + (pct ? ' ' + (+v.toFixed(2)) + '% of labor' : ' on labor') + (why ? ' (' + why + ')' : ''), pct: pct ? v : null };
+  }
   function estimateModel() {
     var Q = quoteOf();
     function r2(v) { return Math.round((+v || 0) * 100) / 100; }
@@ -4963,8 +4972,10 @@
     M.rows.push({ t: 'grand', amount: money(grand) });
     M.rows.push({ t: 'tot', label: 'Material', amount: money(mat) });
     M.rows.push({ t: 'tot', label: 'Labor', amount: money(lab) });
+    var DS = laborDiscount(lab);
+    if (DS.amt > 0) M.rows.push({ t: 'tot', label: DS.label, amount: money(DS.amt) });   // printed as a positive amount; the Hub subtracts it
     M.rows.push({ t: 'tot', label: 'Tax ' + taxPct + '%', amount: money(tax) });
-    M.rows.push({ t: 'tot', label: 'Total', amount: money(r2(mat + lab + tax)) });
+    M.rows.push({ t: 'tot', label: 'Total', amount: money(r2(mat + lab - DS.amt + tax)) });
     return M;
   }
   var HELV = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
@@ -5088,16 +5099,17 @@
     host.textContent = '';
     if (!CAT.length) { host.appendChild(mk('div', { 'class': 'caption' }, 'No catalog loaded. File → Load product catalog.')); }
     var Q = quoteOf();
+    function lineAmt(q, pr) { return Math.round(+(+q || 0).toFixed(2) * (+pr || 0) * 100) / 100; }   // quantity to 2 places x price, to the cent (as on the PDF)
     function rng(lo, hi) { return money(lo) + (hi > lo + 0.005 ? ' to ' + money(hi) : ''); }
     var RS = {}, D = { mat: 0, lab: 0, hour: 0, round: 0 };   // sums of the cent-rounded lines, so every column adds up exactly (same as the PDF)
     Q.lines.forEach(function (l) {
-      var a = Math.round(l.amount * 100) / 100, k = l.level + '\u0001' + l.room;
+      var a = Math.round(+(+l.quantity || 0).toFixed(2) * (+l.price || 0) * 100) / 100, k = l.level + '\u0001' + l.room;   // same math as the PDF lines
       if (l.box_rounding) { D.round += a; D.mat += a; return; }
       RS[k] = (RS[k] || 0) + a;
       if (l.allowance) D.hour += a; else if (l.cat === 'labor') D.lab += a; else D.mat += a;
     });
     function roomLo(L, R) { return RS[L.name + '\u0001' + R.name] || 0; }
-    var grandLo = D.mat + D.lab + D.hour, grandHi = grandLo + (Q.hourHi - Q.hourLo);
+    var DSC = laborDiscount(Math.round(D.lab * 100) / 100), grandLo = D.mat + D.lab + D.hour - DSC.amt, grandHi = grandLo + (Q.hourHi - Q.hourLo);
     var sumT = mk('table', { 'class': 'qTable qSum' }), sb = mk('tbody'); sumT.appendChild(sb);   // room-by-room totals
     function sr(cells, cls) { var row = mk('tr', { 'class': cls || '' }); cells.forEach(function (c) { var td = mk('td'); td.textContent = c; row.appendChild(td); }); sb.appendChild(row); }
     var multiL = Q.levels.filter(function (L) { return L.rooms.some(function (R) { return R.lines.length; }); }).length > 1;
@@ -5108,6 +5120,7 @@
       rs.forEach(function (R) { var lo = roomLo(L, R), hi = lo + (R.hourHi - R.hourLo); sr([R.name, R.area ? R.area.toFixed(1) + ' sq ft' : '', rng(lo, hi)]); });
     });
     if (D.round > 0.005) sr(['Flooring round-up to whole boxes', '', money(D.round)]);
+    if (DSC.amt > 0) sr([DSC.label, '', '\u2212' + money(DSC.amt)]);
     sr(['Total before tax', '', rng(grandLo, grandHi)], 'qTot qGrand');
     if (Q.lines.length) host.appendChild(sumT);
     var t = mk('table', { 'class': 'qTable' }), tb = mk('tbody'); t.appendChild(tb);
@@ -5123,7 +5136,7 @@
           var stq = lineStage(x.ln); if (stq !== lastSt) { lastSt = stq; tr([STAGE_NAME[stq], '', '', ''], 'qStep'); }
           var p = x.c.p, fl = isFlooring(p);
           tr([(p.pendingName || p.sku) + (x.ln.part && x.ln.part !== 'room' ? ' (' + x.ln.part + ')' : ''), x.c.hourly ? x.c.lo + '–' + x.c.hi + ' hr' : qtyText(fl ? x.c.net : x.c.qty, p.unit) + (fl ? ' + ' + x.c.waste + '%' : ''),
-              money(p.sell), fl ? money(x.c.net * (1 + x.c.waste / 100) * p.sell) : x.c.hourly ? money(x.c.amount) + '–' + money(x.c.amountHi) : money(x.c.amount)]);
+              money(p.sell), x.c.hourly ? money(lineAmt(x.c.lo, p.sell)) + '–' + money(x.c.amountHi) : money(lineAmt(fl ? x.c.net * (1 + x.c.waste / 100) : x.c.qty, p.sell))]);
         });
         tr([R.name + ' total', '', '', rng(roomLo(L, R), roomLo(L, R) + (R.hourHi - R.hourLo))], 'qTot qSubRoom');
       });
@@ -5139,6 +5152,7 @@
       });
     }
     tr(['Material', '', '', money(D.mat)], 'qTot'); tr(['Labor', '', '', money(D.lab)], 'qTot');
+    if (DSC.amt > 0) tr([DSC.label, '', '', '\u2212' + money(DSC.amt)], 'qTot');
     if (Q.hourHi > 0) tr(['Hourly allowances', '', '', money(D.hour) + ' to ' + money(D.hour + Q.hourHi - Q.hourLo)], 'qTot');
     tr(['Total before tax', '', '', rng(grandLo, grandHi)], 'qTot qGrand');
     if (showCosts) { var sell = Q.total + Q.hourLo; tr(['Your cost (internal)', '', '', money(Q.cost) + (sell ? ' · margin ' + Math.round((1 - Q.cost / sell) * 100) + '%' : '')], 'qTot'); }
@@ -5212,6 +5226,7 @@
       '<label class="row" style="gap:6px">Address <input id="pdfAddr" type="text" autocomplete="off" style="flex:1"></label>' +
       '<label class="row" style="gap:6px">Estimate name <input id="pdfName" type="text" autocomplete="off" style="flex:1" placeholder="e.g. Main floor refinish"></label>' +
       '<label class="row" style="gap:6px">Sales tax % on materials <input id="pdfTax" type="number" step="0.01" min="0" value="6" style="width:90px"></label>' +
+      '<label class="row" style="gap:6px">Labor discount <input id="pdfDisc" type="text" autocomplete="off" placeholder="$500 or 10%" style="width:120px"> <input id="pdfDiscWhy" type="text" autocomplete="off" placeholder="Reason (optional)" style="flex:1"></label><span class="caption" id="pdfDiscMsg"></span>' +
       '<span class="caption">Tax is on material lines only (not labor, labor and materials, or freight). The PDF is laid out like a Measure Square estimate: attach it to the estimate in Hardwood Hub and it reads the lines and totals.</span>');
     put('quote', [qh, qp, mk('div', { id: 'quoteBody' })]);
     el('panel-quote').classList.add('wide');
@@ -5328,6 +5343,7 @@
       function done(ok) { el('qCsv').textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(function () { el('qCsv').textContent = 'Copy lines (CSV)'; }, 2000); }
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { done(true); }, function () { done(false); }); else done(false);
     });
+    ['pdfDisc', 'pdfDiscWhy'].forEach(function (id) { el(id).addEventListener('input', function () { renderQuote(); }); });
     el('qPdf').addEventListener('click', function () {
       var msg = el('pdfMsgQ'), M = estimateModel(), name = pdfFileName(M);
       if (!M.count) { msg.textContent = 'Add products to the rooms first.'; return; }
