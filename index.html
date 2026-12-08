@@ -1069,16 +1069,57 @@
     return { e: e, w: w, d: d, len: len, A: g.pt((d - w / 2) / len), B: g.pt((d + w / 2) / len), g: g, t0: (d - w / 2) / len, t1: (d + w / 2) / len, cs: cs };
   }
   function trimOf(r) { var t = measuresOf(r).perimeter; (r.openings || []).forEach(function (o) { t -= openingSeg(r, o).w; }); return Math.max(0, t); }
+  // Doors and openings: tap any room's wall while + Door / + Opening is on. A wall shared with the next room gets the
+  // same opening on its side too (paired), so trim stops on both sides; a paired door counts once, in the room tapped.
+  var pairSeq = 1;
+  function pairOf(o) {                                   // [room, opening] holding the other half of a paired opening
+    if (!o || !o.pair) return null; var hit = null;
+    rooms.forEach(function (rr) { (rr.openings || []).forEach(function (q) { if (q !== o && q.pair === o.pair && !hit) hit = [rr, q]; }); });
+    return hit;
+  }
+  function removeOpening(r, o) {
+    var tw = pairOf(o); r.openings.splice(r.openings.indexOf(o), 1);
+    if (tw) tw[0].openings.splice(tw[0].openings.indexOf(tw[1]), 1);
+  }
+  function openingCenter(r, o) { var sg = openingSeg(r, o); return sg.g.pt((sg.t0 + sg.t1) / 2); }
   function addOpeningAtPoint(s) {
-    var r = byId(selectedId); if (!editable(r)) { openMode = null; return false; }
-    var ne = nearestEdge(r, s);
-    if (!ne || ne.px > 18) { bgNote = { text: 'Tap on one of ' + r.name + '\'s walls to place it, or tap the button again to stop.', bad: true }; renderUnderlay(); return true; }
+    var best = null;
+    rooms.forEach(function (rr) { if (!rr.closed || !editable(rr)) return; (rr.openings || []).forEach(function (o) {   // tap an opening: remove it
+      var c = toScreen(openingCenter(rr, o)), d = Math.hypot(c.x - s.x, c.y - s.y); if (d < 14 && (!best || d < best.d)) best = { r: rr, o: o, d: d }; }); });
+    if (best) {
+      var nmR = best.o.kind === 'door' ? 'Door' : 'Opening', twR = pairOf(best.o);
+      removeOpening(best.r, best.o);
+      bgNote = { text: nmR + ' removed from ' + best.r.name + (twR ? ' and ' + twR[0].name : '') + '.' }; insSig = ''; render(); notifyChange(); return true;
+    }
+    var cand = null;
+    rooms.forEach(function (rr) { if (!rr.closed || !editable(rr)) return; var ne0 = nearestEdge(rr, s); if (ne0 && ne0.px <= 18 && (!cand || ne0.px < cand.ne.px - 0.5 || (rr.id === selectedId && ne0.px <= cand.ne.px + 0.5))) cand = { r: rr, ne: ne0 }; });
+    if (!cand) { bgNote = { text: 'Tap on a wall to place it, tap a door or opening to remove it, or tap the button again to stop.', bad: true }; renderUnderlay(); return true; }
+    var r = cand.r, ne = cand.ne;
     var w = Math.min(openMode.w, ne.len), d = Math.max(w / 2, Math.min(ne.t * ne.len, ne.len - w / 2));
     if (!r.openings) r.openings = [];
-    r.openings.push({ e: ne.e, d: d, w: w, kind: openMode.kind, door: 'standard' });
-    var nm = openMode.kind === 'door' ? 'Door' : 'Opening', nOf = r.openings.filter(function (o) { return o.kind === openMode.kind; }).length;
-    bgNote = { text: nm + ' added to ' + r.name + ' (' + nOf + ' so far), ' + Math.round(w * 12) + '" wide. Tap more walls to add more; tap + ' + nm + ' again to stop.' };
-    render(); notifyChange();                            // stays on so several can go in; the + Door / + Opening button turns it off
+    var o = { e: ne.e, d: d, w: w, kind: openMode.kind, door: 'standard' };
+    r.openings.push(o); selectedId = r.id;
+    var C0 = openingCenter(r, o), cs0 = cornersOf(r), n0 = cs0.length, a0 = cs0[ne.e], b0 = cs0[(ne.e + 1) % n0];
+    var ux = b0.x - a0.x, uy = b0.y - a0.y, ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+    var twinRoom = null;
+    rooms.forEach(function (rr) {                        // the room on the other side of this wall, if they touch
+      if (twinRoom || rr === r || !rr.closed || !editable(rr) || bulgeOf(r, ne.e)) return;
+      var cs = cornersOf(rr), n = cs.length;
+      for (var e = 0; e < n; e++) {
+        if (bulgeOf(rr, e)) continue;
+        var A = cs[e], B = cs[(e + 1) % n], vx = B.x - A.x, vy = B.y - A.y, L = Math.hypot(vx, vy); if (L < 1e-6) continue;
+        var cx = vx / L, cy = vy / L; if (Math.abs(cx * uy - cy * ux) > 0.02) continue;      // walls must run the same way
+        var t = (C0.x - A.x) * cx + (C0.y - A.y) * cy, off = Math.abs((C0.x - A.x) * cy - (C0.y - A.y) * cx);
+        if (off > 0.35 || t < 0 || t > L) continue;      // within about 4" of the shared wall line
+        var w2 = Math.min(w, L), d2 = Math.max(w2 / 2, Math.min(t, L - w2 / 2)), id = 'p' + Date.now().toString(36) + (pairSeq++);
+        o.pair = id; rr.openings = rr.openings || [];
+        rr.openings.push({ e: e, d: d2, w: w2, kind: o.kind, door: o.door, pair: id, mirror: true });
+        twinRoom = rr; return;
+      }
+    });
+    var nm = openMode.kind === 'door' ? 'Door' : 'Opening', nOf = r.openings.filter(function (q) { return q.kind === openMode.kind && !q.mirror; }).length;
+    bgNote = { text: nm + ' added to ' + r.name + (twinRoom ? ' and ' + twinRoom.name : '') + ', ' + Math.round(w * 12) + '" wide. Tap more walls to add more, tap one to remove it, or tap + ' + nm + ' again to stop.' };
+    insSig = ''; render(); notifyChange();                // stays on so several can go in; the + Door / + Opening button turns it off
     return true;
   }
   function drawOpenings(ctx, r, C) {
@@ -1093,7 +1134,7 @@
       var px = -uy * 6, py = ux * 6;
       ctx.strokeStyle = C.wall; ctx.lineWidth = 2;
       [A, B].forEach(function (q) { ctx.beginPath(); ctx.moveTo(q.x - px, q.y - py); ctx.lineTo(q.x + px, q.y + py); ctx.stroke(); });
-      if (o.kind === 'door') {                           // door leaf and swing, into the room
+      if (o.kind === 'door' && !o.mirror) {              // door leaf and swing, into the room (drawn once for a paired door)
         var wo = wallOut(sg.cs, sg.e), ia = toScreen({ x: sg.A.x - wo.x, y: sg.A.y - wo.y }), ix = ia.x - A.x, iy = ia.y - A.y, il = Math.hypot(ix, iy) || 1; ix /= il; iy /= il;
         ctx.strokeStyle = C.acc; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(A.x + ix * L, A.y + iy * L); ctx.stroke();
         ctx.setLineDash([4, 3]); ctx.beginPath();
@@ -2943,7 +2984,7 @@
               cuts: (r.cuts || []).map(function (c) { return { name: c.name, x: c.x, y: c.y, w: c.w, h: c.h, border: c.border !== false }; }),
               layout: JSON.parse(JSON.stringify(r.layout)),
               dots: r.dots.map(function (d) { return { e: d.e, d: d.d }; }),
-              openings: (r.openings || []).map(function (o) { return { e: o.e, d: o.d, w: o.w, kind: o.kind, door: o.door }; }),
+              openings: (r.openings || []).map(function (o) { return { e: o.e, d: o.d, w: o.w, kind: o.kind, door: o.door, pair: o.pair || undefined, mirror: o.mirror || undefined }; }),
               transitions: r.trans, vents: r.vents, vent_marks: (r.ventMarks || []).map(function (v) { return { x: v.x, y: v.y, a: v.a }; }),
               products: (r.products || []).map(function (ln) { return { sku: ln.sku, part: ln.part, manual: !!ln.manual, qty: ln.qty, src: ln.src || null, waste: ln.waste, lo: ln.lo, hi: ln.hi, stage: ln.stage || null, link: ln.link || null, snap: ln.snap }; }), template: r.tpl || null, no_auto_install: !!r.noAutoInstall, no_auto_pattern: !!r.noAutoPattern
             };
@@ -3006,7 +3047,7 @@
           walls: R.walls.map(function (w) { return { dir: w.dir, len: w.len }; }),
           pts: R.pts ? R.pts.map(function (q) { return { x: q.x, y: q.y }; }) : null, bulges: bul, cuts: cuts, layout: lay, dots: dots,
           openings: (R.openings || []).filter(function (o) { return o && Number.isInteger(o.e) && o.e >= 0 && fin(o.d) && fin(o.w) && o.w > 0; })
-            .map(function (o) { return { e: o.e, d: o.d, w: o.w, kind: o.kind === 'opening' ? 'opening' : 'door', door: DOOR_TYPES.indexOf(o.door) >= 0 ? o.door : 'standard' }; }),
+            .map(function (o) { return { e: o.e, d: o.d, w: o.w, kind: o.kind === 'opening' ? 'opening' : 'door', door: DOOR_TYPES.indexOf(o.door) >= 0 ? o.door : 'standard', pair: typeof o.pair === 'string' ? o.pair.slice(0, 40) : undefined, mirror: o.mirror === true ? true : undefined }; }),
           trans: Number.isInteger(R.transitions) && R.transitions >= 0 ? R.transitions : null, vents: Number.isInteger(R.vents) && R.vents >= 0 ? R.vents : null,
           ventMarks: (Array.isArray(R.vent_marks) ? R.vent_marks : []).filter(function (v) { return v && fin(v.x) && fin(v.y) && fin(v.a); }).map(function (v) { return { x: v.x, y: v.y, a: v.a }; }),
           tpl: typeof R.template === 'string' ? R.template.slice(0, 80) : null, noAutoInstall: !!R.no_auto_install, noAutoPattern: !!R.no_auto_pattern,
@@ -4296,7 +4337,7 @@
   function srcCount(r, src) {
     if (src === 'trans') return r.trans || 0;
     if (src === 'vents') return r.vents || 0;
-    var ds = (r.openings || []).filter(function (o) { return o.kind === 'door'; });
+    var ds = (r.openings || []).filter(function (o) { return o.kind === 'door' && !o.mirror; });   // a door on a shared wall counts once
     if (src === 'doors') return ds.length;
     var t = src.split(':')[1]; return ds.filter(function (o) { return (o.door || 'standard') === t; }).length;
   }
@@ -5316,17 +5357,17 @@
     var wid = mk('input', { type: 'text', 'aria-label': 'Width in inches', autocomplete: 'off' }); wid.value = Math.round(sg.w * 12 * 100) / 100 + '"';
     var full = mk('button', { title: 'Make it the whole wall (hallways)' }); full.textContent = 'Whole wall';
     var del = mk('button', { 'aria-label': 'Remove' }); del.innerHTML = '&times;';
-    row.appendChild(mk('span', { 'class': 'caption' }, 'Wall ' + (sg.e + 1))); row.appendChild(kind); row.appendChild(typ); row.appendChild(wid); row.appendChild(full); row.appendChild(del);
+    var twL = pairOf(o); row.appendChild(mk('span', { 'class': 'caption', title: twL ? 'Shared with ' + twL[0].name : '' }, 'Wall ' + (sg.e + 1) + (twL ? ' ⇄ ' + twL[0].name : ''))); row.appendChild(kind); row.appendChild(typ); row.appendChild(wid); row.appendChild(full); row.appendChild(del);
     typ.classList.toggle('hidden', o.kind !== 'door'); full.classList.toggle('hidden', o.kind === 'door');
-    kind.addEventListener('change', function () { o.kind = kind.value; if (o.kind === 'door' && !o.door) o.door = 'standard'; insSig = ''; render(); notifyChange(); });
-    typ.addEventListener('change', function () { o.door = typ.value; notifyChange(); });
+    kind.addEventListener('change', function () { o.kind = kind.value; if (o.kind === 'door' && !o.door) o.door = 'standard'; var tw = pairOf(o); if (tw) { tw[1].kind = o.kind; tw[1].door = o.door; } insSig = ''; render(); notifyChange(); });
+    typ.addEventListener('change', function () { o.door = typ.value; var tw = pairOf(o); if (tw) tw[1].door = o.door; notifyChange(); });
     wid.addEventListener('change', function () {
       var t = wid.value.trim(), v = /['"]/.test(t) && t.indexOf("'") >= 0 ? parseLength(t) : (parseFloat(t.replace('"', '')) / 12);
       if (!(v > 0)) { wid.value = Math.round(sg.w * 12) + '"'; return; }
-      o.w = Math.min(v, openingSeg(r, o).len); insSig = ''; render(); notifyChange();
+      o.w = Math.min(v, openingSeg(r, o).len); var tw = pairOf(o); if (tw) tw[1].w = Math.min(o.w, openingSeg(tw[0], tw[1]).len); insSig = ''; render(); notifyChange();
     });
     full.addEventListener('click', function () { var g = openingSeg(r, o); o.w = g.len; o.d = g.len / 2; insSig = ''; render(); notifyChange(); });
-    del.addEventListener('click', function () { r.openings.splice(i, 1); insSig = ''; render(); notifyChange(); });
+    del.addEventListener('click', function () { removeOpening(r, o); insSig = ''; render(); notifyChange(); });
     return row;
   }
   function renderShell() {
@@ -5365,7 +5406,7 @@
     else mi.classList.add('hidden');
     if (sig !== insSig) { var host = el('iOpenList'); host.textContent = ''; (r.openings || []).forEach(function (o, i) { host.appendChild(openRow(r, o, i)); }); insSig = sig; }
     el('iDoor').classList.toggle('on', !!(openMode && openMode.kind === 'door')); el('iOpen').classList.toggle('on', !!(openMode && openMode.kind === 'opening'));
-    el('iOpenHint').textContent = openMode ? 'Tap each spot on a wall of ' + r.name + ' where one goes. Tap the button again to stop.' : ((r.openings || []).length ? '' : 'Tap + Door, then tap the wall where it goes.');
+    el('iOpenHint').textContent = openMode ? 'Tap any wall where one goes; a wall shared with the next room gets it on both sides. Tap one to remove it. Tap the button again to stop.' : ((r.openings || []).length ? '' : 'Tap + Door, then tap the wall where it goes.');
     el('iTrans').textContent = r.trans === null || r.trans === undefined ? '?' : r.trans;
     el('iVents').textContent = r.vents === null || r.vents === undefined ? '?' : r.vents;
     el('iVentPlace').classList.toggle('on', ventMode);
