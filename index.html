@@ -233,6 +233,14 @@
   .qNote td { color: var(--muted); font-size: 12px; border-bottom: 0; }
   .qTot td { font-weight: 600; } .qGrand td { font-size: 15px; }
   .qSum { margin-bottom: 14px; } .qSum td:last-child { text-align: right; white-space: nowrap; } .qSubRoom td { border-top: 1px solid var(--line); padding-bottom: 8px; }
+  .qTable tr.qRc td { background: var(--rc-bg); } .qTable tr.qRc td:first-child { box-shadow: inset 4px 0 0 var(--rc); }
+  .qTable tr.qRc.qRoom td { background: var(--rc-hd); color: var(--fg, inherit); font-size: 14px; font-weight: 700; padding-top: 7px; padding-bottom: 7px; }
+  .qTable tr.qRc.qRoom td:first-child { box-shadow: inset 4px 0 0 var(--rc); }
+  .qTable tr.qRc.qSubRoom td { background: var(--rc-hd); }
+  .qTable tr.qStep td { font-weight: 700; font-size: 12px; padding-top: 6px; }
+  .qChip { display: inline-block; min-width: 16px; padding: 0 4px; margin-right: 6px; border-radius: 4px; font-size: 11px; font-weight: 700; text-align: center; line-height: 16px; }
+  .qSplit { font-size: 12px; font-weight: 600; } .qSum th { font-size: 12px; color: var(--muted); text-align: right; padding: 2px 6px; } .qSum th:first-child { text-align: left; }
+  .qSum td:nth-child(n+2) { text-align: right; white-space: nowrap; }
   .qWarn { margin-top: 10px; font-size: 12px; color: var(--warn); display: flex; flex-direction: column; gap: 2px; }
   #ulChip { position: absolute; left: 18px; bottom: 18px; right: 210px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px;
     background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); font-size: 13px; max-width: 640px; }
@@ -4255,7 +4263,7 @@
     levels.forEach(function (lv) {
       var L = { name: lv.name, rooms: [], total: 0 };
       allRoomsOf(lv).forEach(function (r) {
-        var R = { name: r.name, lines: [], total: 0, floor: 0, hourLo: 0, hourHi: 0, area: r.closed ? measuresOf(r).area : 0, warns: roomWarnings(r) };
+        var R = { name: r.name, color: r.color, lines: [], total: 0, floor: 0, hourLo: 0, hourHi: 0, area: r.closed ? measuresOf(r).area : 0, warns: roomWarnings(r) };
         sortedLines(r).map(function (y) { return y.ln; }).forEach(function (ln) {
           var c = lineCalc(r, ln), p = c.p; if (!p) { R.warns.push({ t: ln.sku + ': not in the loaded catalog.' }); return; }
           c.warn.forEach(function (t) { R.warns.push({ t: p.sku + ': ' + t }); });
@@ -5258,44 +5266,51 @@
     var Q = quoteOf();
     function lineAmt(q, pr) { return Math.round(+(+q || 0).toFixed(2) * (+pr || 0) * 100) / 100; }   // quantity to 2 places x price, to the cent (as on the PDF)
     function rng(lo, hi) { return money(lo) + (hi > lo + 0.005 ? ' to ' + money(hi) : ''); }
-    var RS = {}, D = { mat: 0, lab: 0, hour: 0, round: 0 };   // sums of the cent-rounded lines, so every column adds up exactly (same as the PDF)
+    var RS = {}, RX = {}, D = { mat: 0, lab: 0, hour: 0, round: 0 };   // sums of the cent-rounded lines, so every column adds up exactly (same as the PDF)
     Q.lines.forEach(function (l) {
       var a = Math.round(+(+l.quantity || 0).toFixed(2) * (+l.price || 0) * 100) / 100, k = l.level + '\u0001' + l.room;   // same math as the PDF lines
       if (l.box_rounding) { D.round += a; D.mat += a; return; }
-      RS[k] = (RS[k] || 0) + a;
-      if (l.allowance) D.hour += a; else if (l.cat === 'labor') D.lab += a; else D.mat += a;
+      RS[k] = (RS[k] || 0) + a; var sp = RX[k] || (RX[k] = { mat: 0, lab: 0, hour: 0 });
+      if (l.allowance) { D.hour += a; sp.hour += a; } else if (l.cat === 'labor') { D.lab += a; sp.lab += a; } else { D.mat += a; sp.mat += a; }
     });
     function roomLo(L, R) { return RS[L.name + '\u0001' + R.name] || 0; }
+    function roomSplit(L, R) { return RX[L.name + '\u0001' + R.name] || { mat: 0, lab: 0, hour: 0 }; }
+    function hexA(h, a) { var m = /^#?([0-9a-f]{6})$/i.exec(h || ''); if (!m) return 'transparent'; var n = parseInt(m[1], 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
+    function tint(row, R) { if (!R || !R.color) return row; row.classList.add('qRc'); row.style.setProperty('--rc', R.color); row.style.setProperty('--rc-bg', hexA(R.color, 0.07)); row.style.setProperty('--rc-hd', hexA(R.color, 0.18)); return row; }
+    function labTxt(sp, R) { return money(sp.lab + sp.hour) + (R.hourHi - R.hourLo > 0.005 ? ' to ' + money(sp.lab + sp.hour + R.hourHi - R.hourLo) : ''); }
     var DSC = laborDiscount(Math.round(D.lab * 100) / 100), grandLo = D.mat + D.lab + D.hour - DSC.amt, grandHi = grandLo + (Q.hourHi - Q.hourLo);
     var sumT = mk('table', { 'class': 'qTable qSum' }), sb = mk('tbody'); sumT.appendChild(sb);   // room-by-room totals
-    function sr(cells, cls) { var row = mk('tr', { 'class': cls || '' }); cells.forEach(function (c) { var td = mk('td'); td.textContent = c; row.appendChild(td); }); sb.appendChild(row); }
+    function sr(cells, cls, R, th) { var row = mk('tr', { 'class': cls || '' }); cells.forEach(function (c) { var td = mk(th ? 'th' : 'td'); td.textContent = c; row.appendChild(td); }); sb.appendChild(tint(row, R)); return row; }
     var multiL = Q.levels.filter(function (L) { return L.rooms.some(function (R) { return R.lines.length; }); }).length > 1;
-    sr(['Room by room', '', ''], 'qLevel');
+    sr(['Room by room', '', '', '', ''], 'qLevel'); sr(['Room', 'Sq ft', 'Material', 'Labor', 'Room total'], '', null, true);
     Q.levels.forEach(function (L) {
       var rs = L.rooms.filter(function (R) { return R.lines.length; }); if (!rs.length) return;
-      if (multiL) sr([L.name, '', ''], 'qRoom');
-      rs.forEach(function (R) { var lo = roomLo(L, R), hi = lo + (R.hourHi - R.hourLo); sr([R.name, R.area ? R.area.toFixed(1) + ' sq ft' : '', rng(lo, hi)]); });
+      if (multiL) sr([L.name, '', '', '', ''], 'qRoom');
+      rs.forEach(function (R) { var lo = roomLo(L, R), hi = lo + (R.hourHi - R.hourLo), sp = roomSplit(L, R); sr([R.name, R.area ? R.area.toFixed(1) : '', money(sp.mat), labTxt(sp, R), rng(lo, hi)], 'qTot', R); });
     });
-    if (D.round > 0.005) sr(['Flooring round-up to whole boxes', '', money(D.round)]);
-    if (DSC.amt > 0) sr([DSC.label, '', '\u2212' + money(DSC.amt)]);
-    sr(['Total before tax', '', rng(grandLo, grandHi)], 'qTot qGrand');
+    if (D.round > 0.005) sr(['Flooring round-up to whole boxes', '', money(D.round), '', money(D.round)]);
+    if (DSC.amt > 0) sr([DSC.label, '', '', '\u2212' + money(DSC.amt), '\u2212' + money(DSC.amt)]);
+    sr(['Total before tax', '', money(D.mat), money(D.lab + D.hour - DSC.amt) + (Q.hourHi - Q.hourLo > 0.005 ? ' to ' + money(D.lab + D.hour - DSC.amt + Q.hourHi - Q.hourLo) : ''), rng(grandLo, grandHi)], 'qTot qGrand');
     if (Q.lines.length) host.appendChild(sumT);
     var t = mk('table', { 'class': 'qTable' }), tb = mk('tbody'); t.appendChild(tb);
-    function tr(cells, cls) { var row = mk('tr', { 'class': cls || '' }); cells.forEach(function (c, i) { var td = mk(i === 0 && cls === 'qHead' ? 'th' : 'td'); td.textContent = c; row.appendChild(td); }); tb.appendChild(row); }
+    function tr(cells, cls, R) { var row = mk('tr', { 'class': cls || '' }); cells.forEach(function (c, i) { var td = mk(i === 0 && cls === 'qHead' ? 'th' : 'td'); td.textContent = c; row.appendChild(td); }); tb.appendChild(tint(row, R)); return row; }
+    function stageGroup(st) { for (var i = 0; i < MARK_GROUPS.length; i++) if (MARK_GROUPS[i].st.indexOf(st) >= 0) return MARK_GROUPS[i]; return null; }
     Q.levels.forEach(function (L) {
       if (!L.rooms.some(function (R) { return R.lines.length; })) return;
       tr([L.name, '', '', ''], 'qLevel');
       L.rooms.forEach(function (R) {
         if (!R.lines.length) return;
-        tr([R.name, '', '', ''], 'qRoom');
+        var hd = tr([R.name, R.area ? R.area.toFixed(1) + ' sq ft' : '', '', ''], 'qRoom', R);
         var lastSt = null;
         R.lines.forEach(function (x) {
-          var stq = lineStage(x.ln); if (stq !== lastSt) { lastSt = stq; tr([STAGE_NAME[stq], '', '', ''], 'qStep'); }
+          var stq = lineStage(x.ln); if (stq !== lastSt) { lastSt = stq; var sg = stageGroup(stq), srow = tr([STAGE_NAME[stq], '', '', ''], 'qStep', R);
+            if (sg) { var ch = mk('span', { 'class': 'qChip' }); ch.textContent = sg.k; ch.style.background = sg.bg; ch.style.color = sg.fg; srow.firstChild.insertBefore(ch, srow.firstChild.firstChild); } }
           var p = x.c.p, fl = isFlooring(p);
           tr([(p.pendingName || p.sku) + (x.ln.part && x.ln.part !== 'room' ? ' (' + x.ln.part + ')' : ''), x.c.hourly ? x.c.lo + '–' + x.c.hi + ' hr' : qtyText(fl ? x.c.net : x.c.qty, p.unit) + (fl ? ' + ' + x.c.waste + '%' : ''),
-              money(p.sell), x.c.hourly ? money(lineAmt(x.c.lo, p.sell)) + '–' + money(x.c.amountHi) : money(lineAmt(fl ? x.c.net * (1 + x.c.waste / 100) : x.c.qty, p.sell))]);
+              money(p.sell), x.c.hourly ? money(lineAmt(x.c.lo, p.sell)) + '–' + money(x.c.amountHi) : money(lineAmt(fl ? x.c.net * (1 + x.c.waste / 100) : x.c.qty, p.sell))], '', R);
         });
-        tr([R.name + ' total', '', '', rng(roomLo(L, R), roomLo(L, R) + (R.hourHi - R.hourLo))], 'qTot qSubRoom');
+        var rsp = roomSplit(L, R);
+        tr([R.name + ' total', 'Material ' + money(rsp.mat) + ' · Labor ' + labTxt(rsp, R), '', rng(roomLo(L, R), roomLo(L, R) + (R.hourHi - R.hourLo))], 'qTot qSubRoom', R);
       });
     });
     var fk = Object.keys(Q.floors);
