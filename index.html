@@ -5183,6 +5183,19 @@
     function tintOf(h, a) { return rgb(h).map(function (v) { return 1 - (1 - v) * a; }); }
     function css(c) { return 'rgb(' + c.map(function (v) { return Math.round(v * 255); }).join(',') + ')'; }
     function fill(c, x, yy, w, h) { ops.push(c.map(function (v) { return v.toFixed(3); }).join(' ') + ' rg ' + x.toFixed(2) + ' ' + yy.toFixed(2) + ' ' + w.toFixed(2) + ' ' + h.toFixed(2) + ' re f 0 0 0 rg'); }
+    function rr(x, yy, w, h, r) {                         // rounded-rectangle path
+      r = Math.min(r, h / 2, w / 2); var k = 0.5523 * r, f = function (v) { return v.toFixed(2); };
+      return [f(x + r), f(yy), 'm', f(x + w - r), f(yy), 'l', f(x + w - r + k), f(yy), f(x + w), f(yy + r - k), f(x + w), f(yy + r), 'c',
+        f(x + w), f(yy + h - r), 'l', f(x + w), f(yy + h - r + k), f(x + w - r + k), f(yy + h), f(x + w - r), f(yy + h), 'c',
+        f(x + r), f(yy + h), 'l', f(x + r - k), f(yy + h), f(x), f(yy + h - r + k), f(x), f(yy + h - r), 'c',
+        f(x), f(yy + r), 'l', f(x), f(yy + r - k), f(x + r - k), f(yy), f(x + r), f(yy), 'c h'].join(' ');
+    }
+    var seg = null;                                      // the room card being drawn on this page: fills are clipped to a rounded card, then outlined
+    function openSeg(col) { seg = { idx: ops.length, top: y, col: col }; }
+    function closeSeg(bot) {
+      if (!seg) return; var path = rr(L, bot, R - L, seg.top - bot, 8), c = tintOf(seg.col, 0.45);
+      ops.splice(seg.idx, 0, 'q ' + path + ' W n'); ops.push('Q'); ops.push(c.map(function (v) { return v.toFixed(3); }).join(' ') + ' RG 0.7 w ' + path + ' S 0 G'); seg = null;
+    }
     function block(top, bot, col, a) { if (!col) return; fill(tintOf(col, a), L, bot, R - L, top - bot); fill(rgb(col), L, bot, 5, top - bot); }
     function pic(x, yy, w, h, bg, draw) {                // a small picture (JPEG) of text Hub should not read; drawn crisp at 4x
       var k = 4, cv = document.createElement('canvas'); cv.width = Math.ceil(w * k); cv.height = Math.ceil(h * k);
@@ -5202,10 +5215,12 @@
       txt(L, y, 'Room by room', true, 10); y -= 16;
       txt(X.name, y, 'Room', true, 7.5, grey); txtR(X.area, y, 'Sq ft', true, 7.5, grey); txtR(X.mat, y, 'Material', true, 7.5, grey); txtR(X.lab, y, 'Labor', true, 7.5, grey); txtR(X.tot, y, 'Room total', true, 7.5, grey);
       line(L, y - 5, R, y - 5, 0.5, 0.8); y -= 5;
-      M.sum.forEach(function (s) {
-        block(y, y - 18, s.color, 0.12); var b = y - 12.5;
+      y -= 4;
+      M.sum.forEach(function (s) {                       // each room a rounded pill in its color, like the quote screen
+        var path = rr(L, y - 20, R - L, 20, 6); ops.push('q ' + path + ' W n'); block(y, y - 20, s.color, 0.14); ops.push('Q');
+        var b = y - 13.5;
         txt(X.name, b, s.name, true, 9); txtR(X.area, b, s.area, true, 9); txtR(X.mat, b, money(s.mat), true, 9); txtR(X.lab, b, money(s.lab), true, 9); txtR(X.tot, b, money(s.tot), true, 9);
-        line(L, y - 18, R, y - 18, 0.5, 0.85); y -= 18;
+        y -= 24;
       });
       function plain(label, a, b, c) { var bl = y - 12.5; txt(X.name, bl, label, false, 9); if (a) txtR(X.mat, bl, a, false, 9); if (b) txtR(X.lab, bl, b, false, 9); txtR(X.tot, bl, c, false, 9); line(L, y - 18, R, y - 18, 0.5, 0.85); y -= 18; }
       if (M.round > 0.005) plain('Flooring round-up to whole boxes', money(M.round), '', money(M.round));
@@ -5226,17 +5241,17 @@
       }
       header();
     }
-    function need(h) { if (y - h < 50) newPage(false); }
+    function need(h) { if (y - h < 50) { var c = seg && seg.col; if (seg) closeSeg(y); newPage(false); if (c) { y -= 2; openSeg(c); } } }
     var CHIP = {}; MARK_GROUPS.forEach(function (gp) { gp.st.forEach(function (k) { CHIP[STAGE_NAME[k]] = gp; }); });
     // Hub finds a room name by the white space around it, measured against the document's own line pitch. Lay out once, measure the
     // pitch the way Hub does, then give each room heading just enough extra room under its name.
     var HX = [], heads, base;
     function layout() {
-    pages = []; imgs = []; heads = []; base = []; var hN = 0, openHead = null;
+    pages = []; imgs = []; heads = []; base = []; seg = null; var hN = 0, openHead = null;
     newPage(true);
     M.rows.forEach(function (r) {
       if (r.t === 'heading') {                           // room heading: darker band; the name is text (Hub's room), sq ft is a picture
-        var ex = HX[hN] || 0; need(90 + ex); y -= 12; var top = y, hb = tintOf(r.color, 0.22), bh = 24 + ex;
+        var ex = HX[hN] || 0; need(90 + ex); y -= 14; var top = y, hb = tintOf(r.color, 0.22), bh = 24 + ex; openSeg(r.color);
         block(top, top - bh, r.color, 0.22); txt(C.item[0], top - 16, r.text, true, 11);
         var gps = MARK_GROUPS.filter(function (gp) { return (r.steps || []).some(function (st) { return CHIP[st] === gp; }); }), sub2 = top - 36;
         if (r.area) pic(C.item[0], top - 35, 140, 13, hb, function (g) { g.font = '600 9px ' + FONT; g.fillStyle = '#444'; g.fillText(r.area, 0, 10); });
@@ -5258,7 +5273,7 @@
           if (gp) { g.fillStyle = gp.bg; g.beginPath(); if (g.roundRect) g.roundRect(0, 1, 14, 11, 2.5); else g.rect(0, 1, 14, 11); g.fill(); g.fillStyle = gp.fg; g.font = 'bold 8px ' + FONT; g.textAlign = 'center'; g.fillText(gp.k, 7, 9.6); g.textAlign = 'left'; x = 19; }
           g.fillStyle = '#5f6368'; g.font = 'bold 8px ' + FONT; g.fillText(String(r.text).toUpperCase().split('').join(' '), x, 9.6);
         });
-        line(L + 5, st - 18, R, st - 18, 0.5, 0.88); y = st - 18;
+        line(L + 14, st - 18, R - 10, st - 18, 0.4, 0.9); y = st - 18;
       }
       else if (r.t === 'item') {
         var a = wrapText(r.item, C.item[1] - C.item[0], FS), b = wrapText(r.desc, C.desc[1] - C.desc[0], FS - 0.5), n = Math.max(a.length, b.length), hgt = n * LH + 9;
@@ -5271,13 +5286,13 @@
           if (openHead) { openHead.gap = openHead.p === pages.length ? openHead.y - yy : 1e9; openHead = null; }
           yy -= LH;
         }
-        line(L + 5, it - hgt, R, it - hgt, 0.5, 0.88); y = it - hgt;
+        line(L + 14, it - hgt, R - 10, it - hgt, 0.4, 0.9); y = it - hgt;
       }
       else if (r.t === 'sub' && r.color) {               // room total row: label and split are a picture, the amount is the lone subtotal Hub reads
         need(30); var sb = y, sh = tintOf(r.color, 0.22);
         block(sb, sb - 22, r.color, 0.22);
         pic(C.item[0], sb - 18, 410, 15, sh, function (g) { g.fillStyle = '#222'; g.font = 'bold 9.5px ' + FONT; g.fillText(r.label, 0, 11); g.font = 'bold 9px ' + FONT; g.fillText(r.split || '', C.desc[0] - C.item[0], 11); });
-        txtR(C.amtR, sb - 15, r.amount, true, 10); y = sb - 22 - 16;
+        txtR(C.amtR, sb - 15, r.amount, true, 10); closeSeg(sb - 22); y = sb - 22 - 18;
       }
       else if (r.t === 'sub' || r.t === 'grand') { need(r.t === 'grand' ? 96 : 30); y -= r.t === 'grand' ? 14 : 2; line(C.priceR + 8, y + 11, R, y + 11, 0.8); txtR(C.amtR, y, r.amount, true, 10); y -= 20; }
       else if (r.t === 'tot') { need(16); var big = r.label === 'Total'; txtR(C.priceR - 14, y, r.label, true, big ? 10.5 : 9); txtR(C.amtR, y, r.amount, true, big ? 10.5 : 9); y -= big ? 16 : 14; }
