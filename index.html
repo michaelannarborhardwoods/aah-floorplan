@@ -5111,8 +5111,9 @@
     var taxPct = Math.max(0, parseFloat((el('pdfTax') || {}).value) || 0);
     var M = { cust: (el('pdfCust') || {}).value || '', addr: (el('pdfAddr') || {}).value || '', title: (el('pdfName') || {}).value || '', rows: [], count: Q.lines.length };
     var d = new Date(); M.date = (d.getMonth() + 1) + '/' + d.getDate() + '/' + d.getFullYear();
-    var groups = [], cur = null, colOf = {};
-    Q.levels.forEach(function (L) { L.rooms.forEach(function (R) { colOf[L.name + '\u0001' + R.name] = R.color; }); });
+    var groups = [], cur = null, colOf = {}, areaOf = {};
+    Q.levels.forEach(function (L) { L.rooms.forEach(function (R) { colOf[L.name + '\u0001' + R.name] = R.color; areaOf[L.name + '\u0001' + R.name] = R.area; }); });
+    M.sum = [];
     Q.lines.forEach(function (l) {
       var key = l.box_rounding ? '#floor' : (l.level + '\u0001' + l.room);
       if (!cur || cur.key !== key) { cur = { key: key, level: l.box_rounding ? '' : l.level, room: l.box_rounding ? 'Flooring order' : l.room, lines: [] }; groups.push(cur); }
@@ -5123,25 +5124,29 @@
     groups.forEach(function (g) {
       if (multi && g.level && g.level !== lastLevel) { lastLevel = g.level; M.rows.push({ t: 'heading', text: g.level }); }
       var gc = g.key === '#floor' ? '#8a8a8a' : (colOf[g.key] || '#8a8a8a');
-      M.rows.push({ t: 'heading', text: g.room || 'Room', color: gc });
-      var sub = 0, gm = 0, gl = 0;
+      var isFl = g.key === '#floor';
+      var info = isFl ? Object.keys(Q.floors).map(function (k) { var F = Q.floors[k], p = F.p; return (p.pendingName || p.sku) + ': ' + F.withWaste.toFixed(1) + ' sq ft with waste, ordered in whole boxes' + (p.upb ? ' (' + F.boxes + ' boxes of ' + p.upb + ' sq ft = ' + (F.boxes * p.upb).toFixed(1) + ' sq ft)' : '') + '.'; }) : [];
+      M.rows.push({ t: 'heading', text: g.room || 'Room', color: gc, area: isFl ? '' : (areaOf[g.key] ? areaOf[g.key].toFixed(1) + ' sq ft' : ''), info: info, steps: g.lines.map(function (l) { return l.step; }) });
+      var sub = 0, gm = 0, gl = 0, lastStep = null;
       g.lines.forEach(function (l) {
         var qty = +(+l.quantity || 0).toFixed(2), amt = r2(qty * (+l.price || 0));   // amount from the printed quantity, so every line checks out to the cent
         sub += amt; grand += amt;
         if (l.cat === 'labor') { lab += amt; gl += amt; } else { mat += amt; gm += amt; }
         if (l.cat === 'material') taxBase += amt;
+        if (!isFl && l.step && l.step !== lastStep) { lastStep = l.step; M.rows.push({ t: 'stage', text: l.step, color: gc }); }
         var desc = l.description || '';
         if (l.allowance) desc = (desc ? desc + '. ' : '') + 'Allowance ' + l.hours_low + ' to ' + l.hours_high + ' hr, priced at ' + l.hours_low + ' hr';
         if (l.waste_pct !== undefined && !l.box_rounding) desc = (desc ? desc + '. ' : '') + (+l.net_sqft).toFixed(1) + ' sq ft net + ' + l.waste_pct + ' pct waste';
         M.rows.push({ t: 'item', item: l.sku + (l.part ? ' (' + l.part + ')' : ''), desc: desc, qty: l.unit === 'EA' || l.unit === 'HR' ? String(+qty.toFixed(2)) : qty.toFixed(2), unit: l.unit || '', price: money(r2(l.price)), amount: money(amt), color: gc });
       });
-      M.rows.push({ t: 'sub', amount: money(r2(sub)), color: gc, split: g.key === '#floor' ? '' : (g.room || 'Room') + ' total: material ' + money(r2(gm)) + ', labor ' + money(r2(gl)) });
+      M.rows.push({ t: 'sub', amount: money(r2(sub)), color: gc, label: isFl ? 'Flooring order total' : (g.room || 'Room') + ' total', split: isFl ? 'Round-up to whole boxes' : 'Material ' + money(r2(gm)) + '  \u00b7  Labor ' + money(r2(gl)) });
+      if (isFl) M.round = r2(sub); else M.sum.push({ name: g.room || 'Room', level: g.level, area: areaOf[g.key] ? areaOf[g.key].toFixed(1) : '', mat: r2(gm), lab: r2(gl), tot: r2(sub), color: gc });
     });
     mat = r2(mat); lab = r2(lab); grand = r2(grand); var tax = r2(taxBase * taxPct / 100);
     M.rows.push({ t: 'grand', amount: money(grand) });
     M.rows.push({ t: 'tot', label: 'Material', amount: money(mat) });
     M.rows.push({ t: 'tot', label: 'Labor', amount: money(lab) });
-    var DS = laborDiscount(lab);
+    var DS = laborDiscount(lab); M.disc = DS; M.mat = mat; M.lab = lab;
     if (DS.amt > 0) M.rows.push({ t: 'tot', label: DS.label, amount: money(DS.amt) });   // printed as a positive amount; the Hub subtracts it
     M.rows.push({ t: 'tot', label: 'Tax ' + taxPct + '%', amount: money(tax) });
     M.rows.push({ t: 'tot', label: 'Total', amount: money(r2(mat + lab - DS.amt + tax)) });
@@ -5164,16 +5169,51 @@
     return lines.length ? lines : [''];
   }
   function estimatePdf(M) {
+    // Laid out like the quote screen: color room-by-room summary on top, then each room in its color with stage chips and a room total.
+    // Hub reads only the real text below the column header (lines, lone room subtotals, closing totals). Labels Hub must not read as
+    // lines (stage names, sq ft, room total labels) are drawn as small pictures; the summary sits above the header, which Hub skips.
     var W = 612, H = 792, L = 36, R = 576, FS = 9, LH = 11.5;
-    var C = { item: [L + 12, 204], desc: [210, 420], qtyR: 470, unit: 476, priceR: 516, amtR: 568 };   // no unit price column: customers see the line total
-    var pages = [], ops = null, y = 0;
+    var C = { item: [L + 12, 204], desc: [210, 420], qtyR: 470, unit: 476, priceR: 516, amtR: 568 };
+    var pages = [], ops = null, y = 0, imgs = [];
     function esc(s) { return s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)'); }
-    function txt(x, yy, s, bold, size) { s = pdfAscii(s); if (!s) return; ops.push('BT /' + (bold ? 'F2' : 'F1') + ' ' + (size || FS) + ' Tf ' + x.toFixed(2) + ' ' + yy.toFixed(2) + ' Td (' + esc(s) + ') Tj ET'); }
-    function txtR(xr, yy, s, bold, size) { s = pdfAscii(s); txt(xr - textW(s, size || FS, bold), yy, s, bold, size); }
-    function line(x1, y1, x2, y2, w) { ops.push((w || 0.5) + ' w ' + x1 + ' ' + y1.toFixed(2) + ' m ' + x2 + ' ' + y2.toFixed(2) + ' l S'); }
+    function txt(x, yy, s, bold, size, col) { s = pdfAscii(s); if (!s) return; ops.push((col ? col.join(' ') + ' rg ' : '') + 'BT /' + (bold ? 'F2' : 'F1') + ' ' + (size || FS) + ' Tf ' + x.toFixed(2) + ' ' + yy.toFixed(2) + ' Td (' + esc(s) + ') Tj ET' + (col ? ' 0 0 0 rg' : '')); }
+    function txtR(xr, yy, s, bold, size, col) { s = pdfAscii(s); txt(xr - textW(s, size || FS, bold), yy, s, bold, size, col); }
+    function line(x1, y1, x2, y2, w, gray) { ops.push((gray != null ? gray + ' G ' : '') + (w || 0.5) + ' w ' + x1 + ' ' + y1.toFixed(2) + ' m ' + x2 + ' ' + y2.toFixed(2) + ' l S' + (gray != null ? ' 0 G' : '')); }
+    function rgb(h) { var m = /^#?([0-9a-f]{6})$/i.exec(h || ''); var n = m ? parseInt(m[1], 16) : 0x8a8a8a; return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
+    function tintOf(h, a) { return rgb(h).map(function (v) { return 1 - (1 - v) * a; }); }
+    function css(c) { return 'rgb(' + c.map(function (v) { return Math.round(v * 255); }).join(',') + ')'; }
+    function fill(c, x, yy, w, h) { ops.push(c.map(function (v) { return v.toFixed(3); }).join(' ') + ' rg ' + x.toFixed(2) + ' ' + yy.toFixed(2) + ' ' + w.toFixed(2) + ' ' + h.toFixed(2) + ' re f 0 0 0 rg'); }
+    function block(top, bot, col, a) { if (!col) return; fill(tintOf(col, a), L, bot, R - L, top - bot); fill(rgb(col), L, bot, 5, top - bot); }
+    function pic(x, yy, w, h, bg, draw) {                // a small picture (JPEG) of text Hub should not read; drawn crisp at 4x
+      var k = 4, cv = document.createElement('canvas'); cv.width = Math.ceil(w * k); cv.height = Math.ceil(h * k);
+      var g = cv.getContext('2d'); g.fillStyle = css(bg); g.fillRect(0, 0, cv.width, cv.height); g.scale(k, k); g.textBaseline = 'alphabetic'; draw(g);
+      var b64 = cv.toDataURL('image/jpeg', 0.92).split(',')[1], bin = atob(b64), nm = 'Im' + (imgs.length + 1);
+      imgs.push({ nm: nm, w: cv.width, h: cv.height, data: bin });
+      ops.push('q ' + w.toFixed(2) + ' 0 0 ' + h.toFixed(2) + ' ' + x.toFixed(2) + ' ' + yy.toFixed(2) + ' cm /' + nm + ' Do Q');
+    }
+    var FONT = 'Helvetica, Arial, sans-serif';
     function header() {
       txt(C.item[0], y, 'ITEM', true, 8); txt(C.desc[0], y, 'DESCRIPTION', true, 8); txtR(C.qtyR, y, 'QTY', true, 8); txt(C.unit, y, 'UNIT', true, 8); txtR(C.amtR, y, 'AMOUNT', true, 8);
-      line(L, y - 4, R, y - 4, 1); y -= 18;
+      line(L, y - 4, R, y - 4, 1); y -= 10;
+    }
+    function summary() {                                 // the room-by-room table from the quote screen (above the column header, so Hub skips it)
+      if (!M.sum || !M.sum.length) return;
+      var X = { name: L + 12, area: 300, mat: 390, lab: 480, tot: R - 8 }, grey = [0.42, 0.42, 0.42];
+      txt(L, y, 'Room by room', true, 10); y -= 16;
+      txt(X.name, y, 'Room', true, 7.5, grey); txtR(X.area, y, 'Sq ft', true, 7.5, grey); txtR(X.mat, y, 'Material', true, 7.5, grey); txtR(X.lab, y, 'Labor', true, 7.5, grey); txtR(X.tot, y, 'Room total', true, 7.5, grey);
+      line(L, y - 5, R, y - 5, 0.5, 0.8); y -= 5;
+      M.sum.forEach(function (s) {
+        block(y, y - 18, s.color, 0.12); var b = y - 12.5;
+        txt(X.name, b, s.name, true, 9); txtR(X.area, b, s.area, true, 9); txtR(X.mat, b, money(s.mat), true, 9); txtR(X.lab, b, money(s.lab), true, 9); txtR(X.tot, b, money(s.tot), true, 9);
+        line(L, y - 18, R, y - 18, 0.5, 0.85); y -= 18;
+      });
+      function plain(label, a, b, c) { var bl = y - 12.5; txt(X.name, bl, label, false, 9); if (a) txtR(X.mat, bl, a, false, 9); if (b) txtR(X.lab, bl, b, false, 9); txtR(X.tot, bl, c, false, 9); line(L, y - 18, R, y - 18, 0.5, 0.85); y -= 18; }
+      if (M.round > 0.005) plain('Flooring round-up to whole boxes', money(M.round), '', money(M.round));
+      if (M.disc && M.disc.amt > 0) plain(M.disc.label, '', '-' + money(M.disc.amt), '-' + money(M.disc.amt));
+      var bl = y - 15, sub = M.mat + M.lab - (M.disc ? M.disc.amt : 0);
+      txt(X.name, bl, 'Total before tax', true, 10.5); txtR(X.mat, bl, money(M.mat), true, 10.5); txtR(X.lab, bl, money(Math.round((M.lab - (M.disc ? M.disc.amt : 0)) * 100) / 100), true, 10.5); txtR(X.tot, bl, money(Math.round(sub * 100) / 100), true, 10.5);
+      line(L, y - 21, R, y - 21, 0.8); y -= 44;
+      txt(L, y, 'Room details', true, 10); y -= 18;
     }
     function newPage(first) {
       ops = []; pages.push(ops); y = H - 40;
@@ -5182,53 +5222,91 @@
         txt(L, y, '4630 Freedom Dr., Suite 2, Ann Arbor, MI 48108'); txtR(R, y, 'Date ' + M.date); y -= 11;
         txt(L, y, '734-604-3786 - annarborhardwoods.com'); txtR(R, y, 'Prepared by Michael Cornaire'); y -= 26;
         if (M.cust || M.addr) { txt(L, y, 'Bill To', true); y -= 11; if (M.cust) { txt(L, y, M.cust); y -= 11; } if (M.addr) { txt(L, y, M.addr); y -= 11; } y -= 14; }
-        txt(L, y, 'Project summary', true); y -= 20;
+        summary();
       }
       header();
     }
     function need(h) { if (y - h < 50) newPage(false); }
-    function rgb(h) { var m = /^#?([0-9a-f]{6})$/i.exec(h || ''); var n = m ? parseInt(m[1], 16) : 0x8a8a8a; return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
-    function band(idx, top, bot, col, a) {                // room color behind a block (light tint) with a solid bracket on the left; drawn under the text
-      if (!col) return; var c = rgb(col), t = c.map(function (v) { return (1 - (1 - v) * a).toFixed(3); });
-      ops.splice(idx, 0, t.join(' ') + ' rg ' + L + ' ' + bot.toFixed(2) + ' ' + (R - L) + ' ' + (top - bot).toFixed(2) + ' re f',
-        c.map(function (v) { return v.toFixed(3); }).join(' ') + ' rg ' + L + ' ' + bot.toFixed(2) + ' 5 ' + (top - bot).toFixed(2) + ' re f 0 0 0 rg');
-    }
+    var CHIP = {}; MARK_GROUPS.forEach(function (gp) { gp.st.forEach(function (k) { CHIP[STAGE_NAME[k]] = gp; }); });
+    // Hub finds a room name by the white space around it, measured against the document's own line pitch. Lay out once, measure the
+    // pitch the way Hub does, then give each room heading just enough extra room under its name.
+    var HX = [], heads, base;
+    function layout() {
+    pages = []; imgs = []; heads = []; base = []; var hN = 0, openHead = null;
     newPage(true);
     M.rows.forEach(function (r) {
-      if (r.t === 'heading') { need(60); y -= 14; var hi = ops.length, top = y + 13; txt(C.item[0], y, r.text, true, 10); band(hi, top, y - 6, r.color, 0.22); band(hi, y - 6, y - 30 + 9, r.color, 0.07); y -= 30; }
+      if (r.t === 'heading') {                           // room heading: darker band; the name is text (Hub's room), sq ft is a picture
+        var ex = HX[hN] || 0; need(90 + ex); y -= 12; var top = y, hb = tintOf(r.color, 0.22), bh = 24 + ex;
+        block(top, top - bh, r.color, 0.22); txt(C.item[0], top - 16, r.text, true, 11);
+        var gps = MARK_GROUPS.filter(function (gp) { return (r.steps || []).some(function (st) { return CHIP[st] === gp; }); }), sub2 = top - 36;
+        if (r.area) pic(C.item[0], top - 35, 140, 13, hb, function (g) { g.font = '600 9px ' + FONT; g.fillStyle = '#444'; g.fillText(r.area, 0, 10); });
+        if (gps.length && bh >= 56) pic(C.item[0], top - 53, 520, 14, hb, function (g) {   // the work in this room, as the plan's letter chips
+          g.font = '600 8.5px ' + FONT; var need0 = 0; gps.forEach(function (gp) { need0 += 32 + g.measureText(gp.name).width; }); if (need0 > 515) g.scale(515 / need0, 1);
+          var x = 0; gps.forEach(function (gp) { g.font = 'bold 8px ' + FONT;
+            g.fillStyle = gp.bg; g.beginPath(); if (g.roundRect) g.roundRect(x, 1, 14, 11, 2.5); else g.rect(x, 1, 14, 11); g.fill();
+            g.fillStyle = gp.fg; g.textAlign = 'center'; g.fillText(gp.k, x + 7, 9.6); g.textAlign = 'left'; g.fillStyle = '#333'; g.font = '600 8.5px ' + FONT; g.fillText(gp.name, x + 18, 9.8); x += 18 + g.measureText(gp.name).width + 14; });
+        });
+        (r.info || []).forEach(function (t, k) { pic(C.item[0], top - 35 - k * 13, 520, 13, hb, function (g) { g.font = '600 8.5px ' + FONT; g.fillStyle = '#444'; g.fillText(t, 0, 10); }); });
+        openHead = { i: hN, p: pages.length, y: top - 16, ex: ex }; heads.push(openHead); hN++; base.push({ p: pages.length, y: top - 16 });
+        y = top - bh;
+      }
+      else if (r.t === 'stage') {                        // D/F/V/S/T chip + stage name, as on the quote screen
+        need(70); var st = y, bg = tintOf(r.color, 0.07), gp = CHIP[r.text];
+        block(st, st - 18, r.color, 0.07);
+        pic(C.item[0], st - 15, 260, 13, bg, function (g) {
+          var x = 0;
+          if (gp) { g.fillStyle = gp.bg; g.beginPath(); if (g.roundRect) g.roundRect(0, 1, 14, 11, 2.5); else g.rect(0, 1, 14, 11); g.fill(); g.fillStyle = gp.fg; g.font = 'bold 8px ' + FONT; g.textAlign = 'center'; g.fillText(gp.k, 7, 9.6); g.textAlign = 'left'; x = 19; }
+          g.fillStyle = '#5f6368'; g.font = 'bold 8px ' + FONT; g.fillText(String(r.text).toUpperCase().split('').join(' '), x, 9.6);
+        });
+        line(L + 5, st - 18, R, st - 18, 0.5, 0.88); y = st - 18;
+      }
       else if (r.t === 'item') {
-        var a = wrapText(r.item, C.item[1] - C.item[0], FS), b = wrapText(r.desc, C.desc[1] - C.desc[0], FS), n = Math.max(a.length, b.length);
-        need(n * LH + 4); var ii = ops.length, itop = y + 9;
+        var a = wrapText(r.item, C.item[1] - C.item[0], FS), b = wrapText(r.desc, C.desc[1] - C.desc[0], FS - 0.5), n = Math.max(a.length, b.length), hgt = n * LH + 9;
+        need(hgt + 30); var it = y;
+        block(it, it - hgt, r.color, 0.07); var yy = it - 12.5;
         for (var i = 0; i < n; i++) {
-          if (a[i]) txt(C.item[0], y, a[i]); if (b[i]) txt(C.desc[0], y, b[i]);
-          if (i === 0) { txtR(C.qtyR, y, r.qty); txt(C.unit, y, r.unit); txtR(C.amtR, y, r.amount); }
-          y -= LH;
+          if (a[i]) txt(C.item[0], yy, a[i]); if (b[i]) txt(C.desc[0], yy, b[i], false, FS - 0.5, [0.33, 0.33, 0.33]);
+          if (i === 0) { txtR(C.qtyR, yy, r.qty); txt(C.unit, yy, r.unit); txtR(C.amtR, yy, r.amount); }
+          base.push({ p: pages.length, y: yy });
+          if (openHead) { openHead.gap = openHead.p === pages.length ? openHead.y - yy : 1e9; openHead = null; }
+          yy -= LH;
         }
-        y -= 4; band(ii, itop, y + 9, r.color, 0.07);
+        line(L + 5, it - hgt, R, it - hgt, 0.5, 0.88); y = it - hgt;
       }
-      else if (r.t === 'sub' && r.color) {                // room total: the lone amount Hub reads as the subtotal, then the material/labor split under it
-        need(46); y -= 2; var si = ops.length, stop = y + 9;
-        line(C.priceR + 8, y + 9, R, y + 9); txtR(C.amtR, y, r.amount, true); y -= 13;
-        if (r.split) { txt(C.desc[0], y, r.split, true, 8); y -= 6; } else y -= 2;
-        band(si, stop, y, r.color, 0.22); y -= 22;
+      else if (r.t === 'sub' && r.color) {               // room total row: label and split are a picture, the amount is the lone subtotal Hub reads
+        need(30); var sb = y, sh = tintOf(r.color, 0.22);
+        block(sb, sb - 22, r.color, 0.22);
+        pic(C.item[0], sb - 18, 410, 15, sh, function (g) { g.fillStyle = '#222'; g.font = 'bold 9.5px ' + FONT; g.fillText(r.label, 0, 11); g.font = 'bold 9px ' + FONT; g.fillText(r.split || '', C.desc[0] - C.item[0], 11); });
+        txtR(C.amtR, sb - 15, r.amount, true, 10); y = sb - 22 - 16;
       }
-      else if (r.t === 'sub' || r.t === 'grand') { need(r.t === 'grand' ? 110 : 30); y -= r.t === 'grand' ? 14 : 2; line(C.priceR + 8, y + 9, R, y + 9); txtR(C.amtR, y, r.amount, true); y -= 20; }
-      else if (r.t === 'tot') { need(16); txtR(C.priceR, y, r.label, true); txtR(C.amtR, y, r.amount, true); y -= 14; }
+      else if (r.t === 'sub' || r.t === 'grand') { need(r.t === 'grand' ? 96 : 30); y -= r.t === 'grand' ? 14 : 2; line(C.priceR + 8, y + 11, R, y + 11, 0.8); txtR(C.amtR, y, r.amount, true, 10); y -= 20; }
+      else if (r.t === 'tot') { need(16); var big = r.label === 'Total'; txtR(C.priceR - 14, y, r.label, true, big ? 10.5 : 9); txtR(C.amtR, y, r.amount, true, big ? 10.5 : 9); y -= big ? 16 : 14; }
     });
     if (!M.count) { txt(L, y - 10, 'No products on the plan yet.'); }
+    }
+    for (var pass = 0; pass < 5; pass++) {              // Hub's rule: median gap between body text rows = pitch; a room name needs max(1.9 x pitch, pitch + 6) below it
+      layout();
+      var gs = []; for (var gi = 1; gi < base.length; gi++) if (base[gi].p === base[gi - 1].p) gs.push(Math.abs(base[gi - 1].y - base[gi].y));
+      gs.sort(function (a, b) { return a - b; });
+      var pitch = gs.length ? gs[Math.floor(gs.length / 2)] : 8, iso = Math.max(pitch * 1.9, pitch + 6), changed = false;
+      heads.forEach(function (h) { if (h.gap == null || h.gap > 1e8) return; var want = Math.max(0, Math.ceil(iso + 4 - (h.gap - h.ex))); if (want !== (HX[h.i] || 0)) { HX[h.i] = want; changed = true; } });
+      if (!changed) break;
+    }
     pages.forEach(function (p, i) { ops = p; txtR(R, 24, 'Page ' + (i + 1) + ' of ' + pages.length, false, 7); });
-    // assemble the file
-    var objs = [], np = pages.length;
+    // assemble the file: catalog, pages, fonts, then one image object per picture
+    var objs = [], np = pages.length, imgBase = 5 + np * 2;
     objs[1] = '<< /Type /Catalog /Pages 2 0 R >>';
     var kids = []; for (var i = 0; i < np; i++) kids.push((5 + i * 2) + ' 0 R');
     objs[2] = '<< /Type /Pages /Kids [' + kids.join(' ') + '] /Count ' + np + ' >>';
     objs[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
     objs[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
+    var xo = imgs.map(function (im, j) { return '/' + im.nm + ' ' + (imgBase + j) + ' 0 R'; }).join(' ');
     pages.forEach(function (p, i) {
       var content = p.join('\n'), pn = 5 + i * 2;
-      objs[pn] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' + (pn + 1) + ' 0 R >>';
+      objs[pn] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>' + (xo ? ' /XObject << ' + xo + ' >>' : '') + ' >> /Contents ' + (pn + 1) + ' 0 R >>';
       objs[pn + 1] = '<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream';
     });
+    imgs.forEach(function (im, j) { objs[imgBase + j] = '<< /Type /XObject /Subtype /Image /Width ' + im.w + ' /Height ' + im.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + im.data.length + ' >>\nstream\n' + im.data + '\nendstream'; });
     var out = '%PDF-1.4\n', offs = [];
     for (var k = 1; k < objs.length; k++) { offs[k] = out.length; out += k + ' 0 obj\n' + objs[k] + '\nendobj\n'; }
     var xref = out.length;
