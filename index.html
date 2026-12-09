@@ -3016,11 +3016,17 @@
           })
         };
       }),
+      estimate: estInfo(),                                // customer and estimate details, kept with the plan
       report: planData()
     };
   }
   function fin(v) { return typeof v === 'number' && isFinite(v); }
   function pointOk(q) { return q && fin(q.x) && fin(q.y); }
+  var EST_FIELDS = { customer: 'pdfCust', address: 'pdfAddr', phone: 'pdfPhone', email: 'pdfEmail', estimate_name: 'pdfName', tax_pct: 'pdfTax', labor_discount: 'pdfDisc', discount_reason: 'pdfDiscWhy' };
+  function estInfo() { var o = {}; Object.keys(EST_FIELDS).forEach(function (k) { var e = el(EST_FIELDS[k]); o[k] = e ? e.value : ''; }); return o; }
+  function setEstInfo(o) {                              // fills the PDF / estimate fields from a saved plan (older files have none)
+    Object.keys(EST_FIELDS).forEach(function (k) { var e = el(EST_FIELDS[k]); if (!e) return; var v = o && o[k] != null ? String(o[k]).slice(0, 300) : (k === 'tax_pct' ? e.defaultValue || '6' : ''); e.value = v; });
+  }
   function deserialize(obj) {                            // throws an Error with a readable message if the file is not a usable plan
     if (!obj || obj.format !== 'aah-floorplan') throw new Error('This is not a floorplan file from this tool.');
     if (obj.version !== 1) throw new Error('This plan file is a newer version than this tool understands.');
@@ -3098,6 +3104,7 @@
       newLevels.push(lv);
     });
     // everything checked: swap it in
+    setEstInfo(obj.estimate);
     levels = newLevels; zoom = { k: 1, dx: 0, dy: 0 }; levels.forEach(function (lv) { if (lv.bg) loadBgImage(lv.bg); }); idCounter = newId; levelCounter = lvId; stairCounter = 1;
     levels.forEach(function (lv) { lv.stairs.forEach(function (st) { st.id = stairCounter++; }); });
     levels.forEach(function (lv) {
@@ -5109,7 +5116,7 @@
     var Q = quoteOf();
     function r2(v) { return Math.round((+v || 0) * 100) / 100; }
     var taxPct = Math.max(0, parseFloat((el('pdfTax') || {}).value) || 0);
-    var M = { cust: (el('pdfCust') || {}).value || '', addr: (el('pdfAddr') || {}).value || '', title: (el('pdfName') || {}).value || '', rows: [], count: Q.lines.length };
+    var M = { cust: (el('pdfCust') || {}).value || '', addr: (el('pdfAddr') || {}).value || '', phone: (el('pdfPhone') || {}).value || '', email: (el('pdfEmail') || {}).value || '', title: (el('pdfName') || {}).value || '', rows: [], count: Q.lines.length };
     var d = new Date(); M.date = (d.getMonth() + 1) + '/' + d.getDate() + '/' + d.getFullYear();
     var groups = [], cur = null, colOf = {}, areaOf = {};
     Q.levels.forEach(function (L) { L.rooms.forEach(function (R) { colOf[L.name + '\u0001' + R.name] = R.color; areaOf[L.name + '\u0001' + R.name] = R.area; }); });
@@ -5212,7 +5219,7 @@
     function summary() {                                 // the room-by-room table from the quote screen (above the column header, so Hub skips it)
       if (!M.sum || !M.sum.length) return;
       var X = { name: L + 12, area: 300, mat: 390, lab: 480, tot: R - 8 }, grey = [0.42, 0.42, 0.42];
-      txt(L, y, 'Room by room', true, 10); y -= 16;
+      txt(L, y, 'Project summary: room by room', true, 10); y -= 16;   // "Project summary" also tells Hub where the Bill To block ends
       txt(X.name, y, 'Room', true, 7.5, grey); txtR(X.area, y, 'Sq ft', true, 7.5, grey); txtR(X.mat, y, 'Material', true, 7.5, grey); txtR(X.lab, y, 'Labor', true, 7.5, grey); txtR(X.tot, y, 'Room total', true, 7.5, grey);
       line(L, y - 5, R, y - 5, 0.5, 0.8); y -= 5;
       y -= 4;
@@ -5236,7 +5243,9 @@
         txt(L, y, 'Ann Arbor Hardwoods', true, 10); txtR(R, y, M.title || 'Floorplan takeoff', true, 10); y -= 12;
         txt(L, y, '4630 Freedom Dr., Suite 2, Ann Arbor, MI 48108'); txtR(R, y, 'Date ' + M.date); y -= 11;
         txt(L, y, '734-604-3786 - annarborhardwoods.com'); txtR(R, y, 'Prepared by Michael Cornaire'); y -= 26;
-        if (M.cust || M.addr) { txt(L, y, 'Bill To', true); y -= 11; if (M.cust) { txt(L, y, M.cust); y -= 11; } if (M.addr) { txt(L, y, M.addr); y -= 11; } y -= 14; }
+        if (M.cust || M.addr) { txt(L, y, 'Bill To', true); y -= 11; if (M.cust) { txt(L, y, M.cust); y -= 11; } if (M.addr) { txt(L, y, M.addr); y -= 11; }
+          if (M.email) { txt(L, y, (M.phone ? 'Phone ' + M.phone + '   ' : '') + M.email); y -= 11; }   // on one line with the email, so Hub never reads the phone as part of the address
+          y -= 14; }
         summary();
       }
       header();
@@ -5507,6 +5516,7 @@
       '<b>For the PDF</b>' +
       '<label class="row" style="gap:6px">Customer <input id="pdfCust" type="text" autocomplete="off" style="flex:1"></label>' +
       '<label class="row" style="gap:6px">Address <input id="pdfAddr" type="text" autocomplete="off" style="flex:1"></label>' +
+      '<label class="row" style="gap:6px">Phone <input id="pdfPhone" type="tel" autocomplete="off" style="flex:1"> Email <input id="pdfEmail" type="email" autocomplete="off" style="flex:1"></label>' +
       '<label class="row" style="gap:6px">Estimate name <input id="pdfName" type="text" autocomplete="off" style="flex:1" placeholder="e.g. Main floor refinish"></label>' +
       '<label class="row" style="gap:6px">Sales tax % on materials <input id="pdfTax" type="number" step="0.01" min="0" value="6" style="width:90px"></label>' +
       '<label class="row" style="gap:6px">Labor discount <input id="pdfDisc" type="text" autocomplete="off" placeholder="$500 or 10%" style="width:120px"> <input id="pdfDiscWhy" type="text" autocomplete="off" placeholder="Reason (optional)" style="flex:1"></label><span class="caption" id="pdfDiscMsg"></span>' +
