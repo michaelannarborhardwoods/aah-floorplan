@@ -311,7 +311,7 @@
   #inspector > * { flex-shrink: 0; }                     /* sections keep their full height; the panel scrolls instead of squeezing the product list */
   .prodAdd { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; padding: 10px; border-radius: 8px; background: color-mix(in srgb, var(--muted) 8%, transparent); }
   .prodAdd .addHead { font-weight: 700; font-size: 13px; }
-  .jobBlock { margin-top: 12px; }
+  .jobBlock { margin: 0 0 6px; }
   .roomBlock { border-left: 4px solid var(--rc); border-radius: 8px; padding: 6px 6px 8px 8px; margin-top: 8px; background: color-mix(in srgb, var(--rc) 6%, transparent); display: flex; flex-direction: column; gap: 2px; }
   .roomHead { display: flex; align-items: baseline; gap: 8px; font-weight: 700; font-size: 14px; padding: 2px 0 4px; }
   .roomHead .rDot { width: 12px; height: 12px; border-radius: 3px; background: var(--rc); align-self: center; flex: none; }
@@ -4874,20 +4874,32 @@
     closeGroup();
     return tot;
   }
-  function jobBlock() {                                  // the whole-job items, shown with the room products in the job's grey
+  var jobOpen = {};                                      // which whole-job lines are opened for editing
+  function jobBlock() {                                  // the whole-job items, laid out like a room's products, in the job's grey
     var blk = mk('div', { 'class': 'roomBlock jobBlock' }); blk.style.setProperty('--rc', '#8a8a84');
-    var hd = mk('div', { 'class': 'roomHead' }, '<span class="rDot"></span><span class="rName">Whole job</span><span class="rArea">no room</span><span class="rTot"></span>'); blk.appendChild(hd);
+    var hd = mk('div', { 'class': 'roomHead' }, '<span class="rDot"></span><span class="rName">Whole job</span><span class="rArea">not in a room</span><span class="rTot"></span>'); blk.appendChild(hd);
     var tot = 0;
     jobItems.forEach(function (j, i) {
-      var p = CATMAP[j.sku], row = mk('div', { 'class': 'prodRow jobRow' });
+      var p = CATMAP[j.sku], open = !!jobOpen[j.sku], row = mk('div', { 'class': 'prodRow' + (open ? ' open' : '') });
+      var line = mk('button', { 'class': 'pLine', title: 'Tap to change or remove' });
       var nm = mk('span', { 'class': 'pName' }); nm.textContent = p ? (p.pendingName || p.sku) : j.sku + ' (not in the catalog)';
-      var q = mk('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Quantity', style: 'width:56px' }); q.value = +(+j.qty).toFixed(2);
-      q.addEventListener('change', function () { j.qty = Math.max(0, parseFloat(q.value) || 0); prodSig = ''; render(); notifyChange(); });
+      var q = mk('span', { 'class': 'pQty' }); q.textContent = (+(+j.qty).toFixed(2)) + ' ' + (p ? unitShort(p.unit) : '');
       var am = mk('span', { 'class': 'pAmt2' }); am.textContent = p ? money(j.qty * p.sell) : '?';
-      var rm = mk('button', { 'class': 'danger' }); rm.textContent = 'Remove';
-      rm.addEventListener('click', function () { jobItems.splice(i, 1); prodSig = ''; render(); notifyChange(); });
-      var ln = mk('div', { 'class': 'pCtl jobCtl' }); ln.appendChild(q); ln.appendChild(mk('span', { 'class': 'caption' }, p ? unitShort(p.unit) : '')); ln.appendChild(am); ln.appendChild(rm);
-      row.appendChild(nm); row.appendChild(ln); blk.appendChild(row); if (p) tot += j.qty * p.sell;
+      line.appendChild(nm); line.appendChild(q); line.appendChild(am);
+      line.addEventListener('click', function () { if (jobOpen[j.sku]) delete jobOpen[j.sku]; else jobOpen[j.sku] = 1; prodSig = ''; render(); });
+      row.appendChild(line);
+      if (open) {
+        var d = mk('div', { 'class': 'pDet' }), ctl = mk('div', { 'class': 'pCtl' });
+        var qi = mk('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Quantity', style: 'width:64px' }); qi.value = +(+j.qty).toFixed(2);
+        qi.addEventListener('change', function () { j.qty = Math.max(0, parseFloat(qi.value) || 0); prodSig = ''; render(); notifyChange(); });
+        ctl.appendChild(qi); ctl.appendChild(mk('span', { 'class': 'caption' }, p ? unitShort(p.unit) : ''));
+        var rm = mk('button', { 'class': 'danger' }); rm.textContent = 'Remove';
+        rm.addEventListener('click', function () { jobItems.splice(i, 1); delete jobOpen[j.sku]; prodSig = ''; render(); notifyChange(); });
+        ctl.appendChild(rm); d.appendChild(ctl);
+        if (p) d.appendChild(mk('div', { 'class': 'caption' })).textContent = money(p.sell) + '/' + unitShort(p.unit) + ' = ' + money(j.qty * p.sell);
+        row.appendChild(d);
+      }
+      blk.appendChild(row); if (p) tot += j.qty * p.sell;
     });
     if (!jobItems.length) blk.appendChild(mk('div', { 'class': 'caption' }, 'Nothing yet. Delivery, dumpsters and fees go here: Whole job on the top bar.'));
     hd.querySelector('.rTot').textContent = money(tot);
@@ -4896,7 +4908,7 @@
   function groupRooms() { var ids = selIds(); return ids.length > 1 ? ids.map(byId).filter(function (q) { return q && q.closed; }) : null; }
   function renderGroupProducts(G) {                      // several rooms selected: each room's own products, under its own color
     var box = el('prodList');
-    var sig = 'G|' + JSON.stringify(jobItems) + G.map(function (q) { return q.id + ':' + JSON.stringify(q.products || [], function (k, v) { return k === 'snap' ? undefined : v; }) + measuresOf(q).area.toFixed(2); }).join('|') + '|' + CAT.length + '|' + JSON.stringify(prodOpen) + '|' + (swapLine ? lineId(swapLine) : '') + '|' + stageOrder.join(',');
+    var sig = 'G|' + JSON.stringify(jobItems) + JSON.stringify(jobOpen) + G.map(function (q) { return q.id + ':' + JSON.stringify(q.products || [], function (k, v) { return k === 'snap' ? undefined : v; }) + measuresOf(q).area.toFixed(2); }).join('|') + '|' + CAT.length + '|' + JSON.stringify(prodOpen) + '|' + (swapLine ? lineId(swapLine) : '') + '|' + stageOrder.join(',');
     if (box.contains(document.activeElement) && prodSig.split('|')[0] === 'G') return;
     if (sig === prodSig) return; prodSig = sig;
     box.textContent = ''; box.style.setProperty('--rc', '');
@@ -4904,6 +4916,7 @@
     var banT = mk('div', { 'class': 'banTot' }), banW = mk('div');
     banW.textContent = 'Products you add below go into each of them; install layout below applies to all of them. Tap a product to change it in that room only.';
     ban.appendChild(banT); ban.appendChild(banW); box.appendChild(ban);
+    box.appendChild(jobBlock());
     var all = 0, wb = el('prodWarn'); wb.textContent = '';
     G.forEach(function (rr) {
       var blk = mk('div', { 'class': 'roomBlock' }); blk.style.setProperty('--rc', rr.color || '');
@@ -4916,7 +4929,6 @@
       roomWarnings(rr).forEach(function (w) { var d = mk('div', { 'class': 'pWarn' }); d.textContent = w.t; blk.appendChild(d); });
       box.appendChild(blk);
     });
-    box.appendChild(jobBlock());
     banT.textContent = G.length + ' rooms · ' + money(all);   // the selected rooms added up, at the top
     box.appendChild(mk('div', { 'class': 'caption' }, '<b>Selected rooms ' + money(all) + '</b> · hourly allowances at the hours included, flooring before box rounding.'));
     el('prodSearchHint').textContent = swapLine ? 'Pick the product to swap in for ' + ((prodOf(swapLine) || {}).sku || swapLine.sku) + '.' : '';
@@ -4928,14 +4940,17 @@
     var box = el('prodList'); if (!box) return;
     var G = groupRooms(); if (G && G.length > 1) { G.forEach(syncLinks); renderGroupProducts(G); return; }
     syncLinks(r);
-    var sig = r.id + '|' + JSON.stringify(jobItems) + JSON.stringify(r.products || [], function (k, v) { return k === 'snap' ? undefined : v; }) + '|' + CAT.length + '|' + measuresOf(r).area.toFixed(2) + '|' + JSON.stringify(r.layout) + '|' + trimOf(r).toFixed(2) + '|' + JSON.stringify(prodOpen) + '|' + (swapLine ? lineId(swapLine) : '') + '|' + JSON.stringify(r.openings || []) + r.trans + '|' + r.vents + '|' + stageOrder.join(',');
+    var sig = r.id + '|' + JSON.stringify(jobItems) + JSON.stringify(jobOpen) + JSON.stringify(r.products || [], function (k, v) { return k === 'snap' ? undefined : v; }) + '|' + CAT.length + '|' + measuresOf(r).area.toFixed(2) + '|' + JSON.stringify(r.layout) + '|' + trimOf(r).toFixed(2) + '|' + JSON.stringify(prodOpen) + '|' + (swapLine ? lineId(swapLine) : '') + '|' + JSON.stringify(r.openings || []) + r.trans + '|' + r.vents + '|' + stageOrder.join(',');
     if (box.contains(document.activeElement) && sig.split('|')[0] === prodSig.split('|')[0]) return;
     if (sig === prodSig) return; prodSig = sig;
     box.textContent = ''; box.style.setProperty('--rc', r.color || '');
-    var tot = roomLines(r, box); el('addHead').textContent = 'Add to this room';
+    box.appendChild(jobBlock());
+    var rblk = mk('div', { 'class': 'roomBlock' }); rblk.style.setProperty('--rc', r.color || '');
+    var rhd = mk('div', { 'class': 'roomHead' }, '<span class="rDot"></span><span class="rName"></span><span class="rArea"></span><span class="rTot"></span>');
+    rhd.querySelector('.rName').textContent = r.name; rhd.querySelector('.rArea').textContent = measuresOf(r).area.toFixed(1) + ' sq ft'; rblk.appendChild(rhd); box.appendChild(rblk);
+    var tot = roomLines(r, rblk); rhd.querySelector('.rTot').textContent = money(tot); el('addHead').textContent = 'Add to this room';
     if (!(r.products || []).length) box.appendChild(mk('div', { 'class': 'caption' }, CAT.length ? 'No products yet. Add them below.' : 'Load the product catalog first: File → Load product catalog.'));
     else box.appendChild(mk('div', { 'class': 'caption' }, '<b>Room total ' + money(tot) + '</b> · hourly allowances at the hours included, flooring before box rounding. Tap a product to change its amount, swap it or remove it.'));
-    box.appendChild(jobBlock());
     var wb = el('prodWarn'); wb.textContent = '';
     roomWarnings(r).forEach(function (w) {
       var d = mk('div', { 'class': 'pWarn' }); d.textContent = w.t;
