@@ -321,7 +321,7 @@
   .groupBanner .banTot { font-weight: 700; font-size: 15px; margin-bottom: 2px; }
   .groupBanner { font-size: 13px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
   .qtyAsk { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 8px; border: 2px solid var(--accent); background: var(--card); }
-  .qtyAsk label { font-weight: 700; font-size: 13px; } .qtyAsk input { width: 90px; }
+  .qtyAsk label { font-weight: 700; font-size: 13px; } .qtyAsk input { width: 70px; }
   .jobList { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
   .jobRow { background: color-mix(in srgb, var(--rc) 14%, transparent); border-left: 3px solid var(--rc); border-radius: 6px; padding: 4px 6px; }
   .jobRow .pName { font-size: 13px; font-weight: 600; }
@@ -5194,6 +5194,18 @@
     bx.appendChild(lab); bx.appendChild(row); after.parentNode.insertBefore(bx, after);
     setTimeout(function () { inp.focus(); inp.select(); }, 0);
   }
+  function askHours(after, p, done) {                    // hourly allowance: the low and high estimate; the estimate includes the middle
+    var old = document.querySelector('.qtyAsk'); if (old) old.remove();
+    var bx = mk('div', { 'class': 'qtyAsk' }), lab = mk('label'), lo = mk('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Hours, low' }), hi = mk('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Hours, high' }), ok = mk('button', { 'class': 'primary' }), no = mk('button'), hint = mk('div', { 'class': 'caption' });
+    lab.textContent = 'How many hours for ' + (p.pendingName || p.sku) + '?'; lo.placeholder = 'low'; hi.placeholder = 'high'; ok.textContent = 'Add'; no.textContent = 'Cancel';
+    function upd() { var a = parseFloat(lo.value), c = parseFloat(hi.value); if (!(c > 0)) c = a; hint.textContent = a > 0 ? (c > a ? a + ' to ' + c + ' hours; ' + Math.round((a + c) / 2 * 100) / 100 + ' included in the estimate = ' + money(Math.round((a + c) / 2 * 100) / 100 * p.sell) : a + ' hours = ' + money(a * p.sell)) : 'Type the low and high estimate. One number works too.'; }
+    function go() { var a = parseFloat(lo.value), c = parseFloat(hi.value); if (!(a > 0)) { lo.focus(); return; } if (!(c >= a)) c = a; bx.remove(); done(a, c); }
+    ok.addEventListener('click', go); no.addEventListener('click', function () { bx.remove(); });
+    [lo, hi].forEach(function (inp) { inp.addEventListener('input', upd); inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (inp === lo && !hi.value) hi.focus(); else go(); } else if (e.key === 'Escape') { e.stopPropagation(); bx.remove(); } }); });
+    var row = mk('div', { 'class': 'row', style: 'gap:6px;flex-wrap:nowrap;align-items:center' }); row.appendChild(lo); row.appendChild(mk('span', { 'class': 'caption' }, 'to')); row.appendChild(hi); row.appendChild(mk('span', { 'class': 'caption' }, 'hr')); row.appendChild(ok); row.appendChild(no);
+    bx.appendChild(lab); bx.appendChild(row); bx.appendChild(hint); after.parentNode.insertBefore(bx, after); upd();
+    setTimeout(function () { lo.focus(); }, 0);
+  }
   var prodBrowse = false;                                // the catalog list shows while typing a search or after tapping a tab, not all the time
   function renderProdSearch(r) {
     var chips = el('prodChips'); chips.textContent = '';
@@ -5210,7 +5222,7 @@
       b.innerHTML = '<span></span><span class="caption"></span>';
       b.firstChild.textContent = p.pendingName || p.sku;
       b.lastChild.textContent = money(p.sell) + '/' + ({ SF: 'sq ft', LF: 'lin ft', EA: 'ea', SY: 'sq yd', HR: 'hr' }[p.unit] || p.unit) + (p.width ? ' · ' + fmtIn(p.width) : '') + (p.finish ? ' · ' + p.finish.toLowerCase() : '') + (p.pending ? ' · not in app yet' : '');
-      b.addEventListener('click', function () { if (!swapLine && isCountItem(p)) { askQty(res, p, function (n) { var G2 = groupRooms(), tg = G2 && G2.length > 1 ? G2 : [r]; tg.forEach(function (q) { addLine(q, p, { quiet: true, qty: n, manual: true }); }); el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(r); }); return; } var G = groupRooms(); if (swapLine) { var own = (G || [r]).filter(function (q) { return (q.products || []).indexOf(swapLine) >= 0; })[0] || r; addLine(own, p); } else if (G && G.length > 1) { G.forEach(function (q) { if (!(q.products || []).some(function (ln) { return ln.sku === p.sku; })) addLine(q, p, { quiet: true }); }); prodSig = ''; render(); notifyChange(); } else addLine(r, p); el('prodSearch').value = ''; prodBrowse = false; renderProdSearch(r); });
+      b.addEventListener('click', function () { if (!swapLine && (p.hourly || p.unit === 'HR')) { askHours(res, p, function (a, c) { var G2 = groupRooms(), tg = G2 && G2.length > 1 ? G2 : [r]; tg.forEach(function (q) { addLine(q, p, { quiet: true, lo: a, hi: c }); }); el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(r); }); return; } if (!swapLine && isCountItem(p)) { askQty(res, p, function (n) { var G2 = groupRooms(), tg = G2 && G2.length > 1 ? G2 : [r]; tg.forEach(function (q) { addLine(q, p, { quiet: true, qty: n, manual: true }); }); el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(r); }); return; } var G = groupRooms(); if (swapLine) { var own = (G || [r]).filter(function (q) { return (q.products || []).indexOf(swapLine) >= 0; })[0] || r; addLine(own, p); } else if (G && G.length > 1) { G.forEach(function (q) { if (!(q.products || []).some(function (ln) { return ln.sku === p.sku; })) addLine(q, p, { quiet: true }); }); prodSig = ''; render(); notifyChange(); } else addLine(r, p); el('prodSearch').value = ''; prodBrowse = false; renderProdSearch(r); });
       res.appendChild(b);
     }
     var nTab = others.length ? 15 : 30;
