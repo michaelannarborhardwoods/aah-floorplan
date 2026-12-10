@@ -319,6 +319,8 @@
   .roomBlock .prodRow { background: color-mix(in srgb, var(--rc) 14%, transparent); border-left: 3px solid var(--rc); }
   .groupBanner .banTot { font-weight: 700; font-size: 15px; margin-bottom: 2px; }
   .groupBanner { font-size: 13px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+  .qtyAsk { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 8px; border: 2px solid var(--accent); background: var(--card); }
+  .qtyAsk label { font-weight: 700; font-size: 13px; } .qtyAsk input { width: 90px; }
   .jobList { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
   .jobRow { background: color-mix(in srgb, var(--rc) 14%, transparent); border-left: 3px solid var(--rc); border-radius: 6px; padding: 4px 6px; }
   .jobRow .pName { font-size: 13px; font-weight: 600; }
@@ -4236,7 +4238,8 @@
     var u = p.unit, bi = borderInfo(r);
     if (p.hourly || u === 'HR') {
       out.hourly = true; out.lo = +ln.lo || 0; out.hi = Math.max(out.lo, +ln.hi || 0);
-      out.qty = out.lo; out.amount = out.lo * p.sell; out.amountHi = out.hi * p.sell; return out;
+      out.mid = Math.round((out.lo + out.hi) / 2 * 100) / 100;   // a contract can't hold a range: the estimate includes the middle of the allowance
+      out.qty = out.mid; out.amount = out.mid * p.sell; out.amountHi = out.amount; return out;
     }
     if (u === 'EA' && ln.src && !ln.manual) out.net = srcCount(r, ln.src, ln);
     else if (ln.manual || u === 'EA') out.net = +ln.qty || 0;
@@ -4317,9 +4320,9 @@
           if (isFlooring(p)) {                           // material billed at the job level, after box rounding
             var F = Q.floors[p.sku] || (Q.floors[p.sku] = { p: p, net: 0, withWaste: 0 });
             F.net += c.net; F.withWaste += c.qty; R.floor += c.net * (1 + c.waste / 100) * p.sell;
-          } else if (c.hourly) { Q.hourLo += c.amount; Q.hourHi += c.amountHi; R.hourLo += c.amount; R.hourHi += c.amountHi; Q.cost += c.lo * (p.cost || 0); }
+          } else if (c.hourly) { Q.hourLo += c.amount; Q.hourHi += c.amountHi; R.hourLo += c.amount; R.hourHi += c.amountHi; Q.cost += c.mid * (p.cost || 0); }
           else { if (p.category === 'labor') Q.lab += c.amount; else Q.mat += c.amount; Q.cost += c.qty * (p.cost || 0); R.total += c.amount; }
-          Q.lines.push({ level: lv.name, room: r.name, stairs: '', step: STAGE_NAME[lineStage(ln)], sku: p.pendingName || p.sku, description: p.desc || '', quantity: +(c.hourly ? c.lo : c.qty).toFixed(2), unit: p.unit,
+          Q.lines.push({ level: lv.name, room: r.name, stairs: '', step: STAGE_NAME[lineStage(ln)], sku: p.pendingName || p.sku, description: p.desc || '', quantity: +(c.hourly ? c.mid : c.qty).toFixed(2), unit: p.unit,
             price: p.sell, amount: +(isFlooring(p) ? c.net * (1 + c.waste / 100) * p.sell : c.amount).toFixed(2), allowance: c.hourly || undefined, hours_low: c.hourly ? c.lo : undefined, hours_high: c.hourly ? c.hi : undefined,
             part: ln.part !== 'room' ? ln.part : undefined, waste_pct: isFlooring(p) ? c.waste : undefined, net_sqft: isFlooring(p) ? +c.net.toFixed(2) : undefined, not_in_app_yet: p.pending || undefined, cat: p.category || 'material' });
         });
@@ -4855,8 +4858,8 @@
       var nm = mk('span', { 'class': 'pName' }); nm.textContent = p ? (p.pendingName || p.sku) : ln.sku;
       var q = mk('span', { 'class': 'pQty' }), a = mk('span', { 'class': 'pAmt2' });
       if (p) {
-        q.textContent = c.hourly ? c.lo + '–' + c.hi + ' hr' : (+((isFlooring(p) ? c.net : c.qty).toFixed(p.unit === 'EA' ? 2 : 1))) + ' ' + unitShort(p.unit) + (isFlooring(p) && !ln.manual ? ' +' + c.waste + '%' : '');
-        a.textContent = c.hourly ? money(c.amount) + '+' : money(c.amount);
+        q.textContent = c.hourly ? c.lo + '–' + c.hi + ' hr (' + c.mid + ' in)' : (+((isFlooring(p) ? c.net : c.qty).toFixed(p.unit === 'EA' ? 2 : 1))) + ' ' + unitShort(p.unit) + (isFlooring(p) && !ln.manual ? ' +' + c.waste + '%' : '');
+        a.textContent = money(c.amount);
         if (c.warn.length || (p.pending)) line.classList.add('warn');
       } else { q.textContent = ''; a.textContent = '?'; line.classList.add('warn'); }
       line.appendChild(nm); line.appendChild(q); line.appendChild(a);
@@ -4894,7 +4897,7 @@
       box.appendChild(blk);
     });
     banT.textContent = G.length + ' rooms · ' + money(all);   // the selected rooms added up, at the top
-    box.appendChild(mk('div', { 'class': 'caption' }, '<b>Selected rooms ' + money(all) + '</b> · hourly at the low end, flooring before box rounding.'));
+    box.appendChild(mk('div', { 'class': 'caption' }, '<b>Selected rooms ' + money(all) + '</b> · hourly allowances at the hours included, flooring before box rounding.'));
     el('prodSearchHint').textContent = swapLine ? 'Pick the product to swap in for ' + ((prodOf(swapLine) || {}).sku || swapLine.sku) + '.' : '';
     el('prodSearchHint').classList.toggle('hidden', !swapLine);
     el('addHead').textContent = 'Add to all ' + G.length + ' selected rooms';
@@ -4910,7 +4913,7 @@
     box.textContent = ''; box.style.setProperty('--rc', r.color || '');
     var tot = roomLines(r, box); el('addHead').textContent = 'Add to this room';
     if (!(r.products || []).length) box.appendChild(mk('div', { 'class': 'caption' }, CAT.length ? 'No products yet. Add them below.' : 'Load the product catalog first: File → Load product catalog.'));
-    else box.appendChild(mk('div', { 'class': 'caption' }, '<b>Room total ' + money(tot) + '</b> · hourly at the low end, flooring before box rounding. Tap a product to change its amount, swap it or remove it.'));
+    else box.appendChild(mk('div', { 'class': 'caption' }, '<b>Room total ' + money(tot) + '</b> · hourly allowances at the hours included, flooring before box rounding. Tap a product to change its amount, swap it or remove it.'));
     var wb = el('prodWarn'); wb.textContent = '';
     roomWarnings(r).forEach(function (w) {
       var d = mk('div', { 'class': 'pWarn' }); d.textContent = w.t;
@@ -4955,7 +4958,7 @@
     }
     d.appendChild(ctl);
     var info = mk('div', { 'class': 'caption' });
-    info.textContent = c.hourly ? money(p.sell) + '/hr · ' + money(c.amount) + ' to ' + money(c.amountHi)
+    info.textContent = c.hourly ? money(p.sell) + '/hr · ' + c.lo + ' to ' + c.hi + ' estimated hours, ' + c.mid + ' included = ' + money(c.amount)
       : (isFlooring(p) && !ln.manual ? qtyText(c.qty, 'SF') + ' with waste · ' : '') + money(p.sell) + '/' + unitShort(p.unit) + ' = ' + money(c.amount) + (isFlooring(p) ? ' before box rounding' : '');
     if (showCosts && p.cost) info.textContent += ' · cost ' + money(p.cost) + '/' + unitShort(p.unit);
     d.appendChild(info);
@@ -5157,6 +5160,18 @@
     out.sort(function (a, b) { return b.s - a.s || a.n - b.n; });
     return out.map(function (x) { return x.p; });
   }
+  function isCountItem(p) { return p && p.unit === 'EA' && !p.hourly && !autoSrc(p); }   // counts typed in, not taken from the plan (doors, vents, transitions)
+  function askQty(after, p, done) {                      // a small "how many?" box under the list it was picked from
+    var old = document.querySelector('.qtyAsk'); if (old) old.remove();
+    var bx = mk('div', { 'class': 'qtyAsk' }), lab = mk('label'), inp = mk('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'How many' }), ok = mk('button', { 'class': 'primary' }), no = mk('button');
+    lab.textContent = 'How many ' + (p.pendingName || p.sku) + '?'; inp.value = '1'; ok.textContent = 'Add'; no.textContent = 'Cancel';
+    function go() { var v = parseFloat(inp.value); if (!(v > 0)) { inp.focus(); inp.select(); return; } bx.remove(); done(v); }
+    ok.addEventListener('click', go); no.addEventListener('click', function () { bx.remove(); });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(); } else if (e.key === 'Escape') { e.stopPropagation(); bx.remove(); } });
+    var row = mk('div', { 'class': 'row', style: 'gap:6px;flex-wrap:nowrap' }); row.appendChild(inp); row.appendChild(ok); row.appendChild(no);
+    bx.appendChild(lab); bx.appendChild(row); after.parentNode.insertBefore(bx, after);
+    setTimeout(function () { inp.focus(); inp.select(); }, 0);
+  }
   var prodBrowse = false;                                // the catalog list shows while typing a search or after tapping a tab, not all the time
   function renderProdSearch(r) {
     var chips = el('prodChips'); chips.textContent = '';
@@ -5173,7 +5188,7 @@
       b.innerHTML = '<span></span><span class="caption"></span>';
       b.firstChild.textContent = p.pendingName || p.sku;
       b.lastChild.textContent = money(p.sell) + '/' + ({ SF: 'sq ft', LF: 'lin ft', EA: 'ea', SY: 'sq yd', HR: 'hr' }[p.unit] || p.unit) + (p.width ? ' · ' + fmtIn(p.width) : '') + (p.finish ? ' · ' + p.finish.toLowerCase() : '') + (p.pending ? ' · not in app yet' : '');
-      b.addEventListener('click', function () { var G = groupRooms(); if (swapLine) { var own = (G || [r]).filter(function (q) { return (q.products || []).indexOf(swapLine) >= 0; })[0] || r; addLine(own, p); } else if (G && G.length > 1) { G.forEach(function (q) { if (!(q.products || []).some(function (ln) { return ln.sku === p.sku; })) addLine(q, p, { quiet: true }); }); prodSig = ''; render(); notifyChange(); } else addLine(r, p); el('prodSearch').value = ''; prodBrowse = false; renderProdSearch(r); });
+      b.addEventListener('click', function () { if (!swapLine && isCountItem(p)) { askQty(res, p, function (n) { var G2 = groupRooms(), tg = G2 && G2.length > 1 ? G2 : [r]; tg.forEach(function (q) { addLine(q, p, { quiet: true, qty: n, manual: true }); }); el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(r); }); return; } var G = groupRooms(); if (swapLine) { var own = (G || [r]).filter(function (q) { return (q.products || []).indexOf(swapLine) >= 0; })[0] || r; addLine(own, p); } else if (G && G.length > 1) { G.forEach(function (q) { if (!(q.products || []).some(function (ln) { return ln.sku === p.sku; })) addLine(q, p, { quiet: true }); }); prodSig = ''; render(); notifyChange(); } else addLine(r, p); el('prodSearch').value = ''; prodBrowse = false; renderProdSearch(r); });
       res.appendChild(b);
     }
     var nTab = others.length ? 15 : 30;
@@ -5226,7 +5241,7 @@
         if (l.cat === 'material') taxBase += amt;
         if (!isFl && l.step && l.step !== lastStep) { lastStep = l.step; M.rows.push({ t: 'stage', text: l.step, color: gc }); }
         var desc = l.description || '';
-        if (l.allowance) desc = (desc ? desc + '. ' : '') + 'Allowance ' + l.hours_low + ' to ' + l.hours_high + ' hr, priced at ' + l.hours_low + ' hr';
+        if (l.allowance) desc = (desc ? desc + '. ' : '') + (l.hours_low === l.hours_high ? l.hours_low + ' estimated hours, included in this estimate' : l.hours_low + ' to ' + l.hours_high + ' estimated hours; ' + (+l.quantity) + ' hours included in this estimate') + '. Actual hours may vary';
         if (l.waste_pct !== undefined && !l.box_rounding) desc = (desc ? desc + '. ' : '') + (+l.net_sqft).toFixed(1) + ' sq ft net + ' + l.waste_pct + ' pct waste';
         M.rows.push({ t: 'item', item: l.sku + (l.part ? ' (' + l.part + ')' : ''), desc: desc, qty: l.unit === 'EA' || l.unit === 'HR' ? String(+qty.toFixed(2)) : qty.toFixed(2), unit: l.unit || '', price: money(r2(l.price)), amount: money(amt), color: gc });
       });
@@ -5497,8 +5512,8 @@
         R.lines.forEach(function (x) {
           var stq = lineStage(x.ln); if (stq !== lastSt) { lastSt = stq; tr([STAGE_NAME[stq], '', '', ''], 'qStep', R); }
           var p = x.c.p, fl = isFlooring(p);
-          tr([(p.pendingName || p.sku) + (x.ln.part && x.ln.part !== 'room' ? ' (' + x.ln.part + ')' : ''), x.c.hourly ? x.c.lo + '–' + x.c.hi + ' hr' : qtyText(fl ? x.c.net : x.c.qty, p.unit) + (fl ? ' + ' + x.c.waste + '%' : ''),
-              money(p.sell), x.c.hourly ? money(lineAmt(x.c.lo, p.sell)) + '–' + money(x.c.amountHi) : money(lineAmt(fl ? x.c.net * (1 + x.c.waste / 100) : x.c.qty, p.sell))], '', R);
+          tr([(p.pendingName || p.sku) + (x.ln.part && x.ln.part !== 'room' ? ' (' + x.ln.part + ')' : ''), x.c.hourly ? x.c.lo + '–' + x.c.hi + ' hr, ' + x.c.mid + ' included' : qtyText(fl ? x.c.net : x.c.qty, p.unit) + (fl ? ' + ' + x.c.waste + '%' : ''),
+              money(p.sell), x.c.hourly ? money(lineAmt(x.c.mid, p.sell)) : money(lineAmt(fl ? x.c.net * (1 + x.c.waste / 100) : x.c.qty, p.sell))], '', R);
         });
         var rsp = roomSplit(L, R);
         tr([R.name + ' total', 'Material ' + money(rsp.mat) + ' · Labor ' + labTxt(rsp, R), '', rng(roomLo(L, R), roomLo(L, R) + (R.hourHi - R.hourLo))], 'qTot qSubRoom', R);
@@ -5517,7 +5532,7 @@
     }
     tr(['Material', '', '', money(D.mat)], 'qTot'); tr(['Labor', '', '', money(D.lab)], 'qTot');
     if (DSC.amt > 0) tr([DSC.label, '', '', '\u2212' + money(DSC.amt)], 'qTot');
-    if (Q.hourHi > 0) tr(['Hourly allowances', '', '', money(D.hour) + ' to ' + money(D.hour + Q.hourHi - Q.hourLo)], 'qTot');
+    if (D.hour > 0) tr(['Hourly allowances (hours included)', '', '', money(D.hour)], 'qTot');
     tr(['Total before tax', '', '', rng(grandLo, grandHi)], 'qTot qGrand');
     if (showCosts) { var sell = Q.total + Q.hourLo; tr(['Your cost (internal)', '', '', money(Q.cost) + (sell ? ' · margin ' + Math.round((1 - Q.cost / sell) * 100) + '%' : '')], 'qTot'); }
     host.appendChild(t);
@@ -5796,7 +5811,7 @@
       hits.slice(0, 25).forEach(function (p) {
         var b = mk('button', { 'class': 'pHit' }); b.innerHTML = '<span></span><span class="caption"></span>';
         b.firstChild.textContent = p.pendingName || p.sku; b.lastChild.textContent = money(p.sell) + '/ea · ' + (STAGE_NAME[stageOf(p)] || '');
-        b.addEventListener('click', function () { var ex = jobItems.filter(function (j) { return j.sku === p.sku; })[0]; if (ex) ex.qty += 1; else jobItems.push({ sku: p.sku, qty: 1 }); renderJob(); notifyChange(); });
+        b.addEventListener('click', function () { askQty(res, p, function (n) { var ex = jobItems.filter(function (j) { return j.sku === p.sku; })[0]; if (ex) ex.qty += n; else jobItems.push({ sku: p.sku, qty: n }); renderJob(); notifyChange(); }); });
         res.appendChild(b);
       });
       if (!hits.length) res.appendChild(mk('div', { 'class': 'caption' }, t ? 'No count item matches that.' : ''));
