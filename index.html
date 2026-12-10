@@ -224,7 +224,12 @@
   #prodChips button { font-size: 12px; padding: 3px 8px; }
   #prodChips button.on, #qCosts.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
   #prodResults { display: flex; flex-direction: column; gap: 3px; max-height: 260px; overflow: auto; }
-  .pHit { text-align: left; display: flex; flex-direction: column; padding: 5px 8px; font-size: 13px; }
+  .pHit, #inspector .pHit { text-align: left; display: flex; flex-direction: column; padding: 6px 10px 6px 28px; font-size: 13px; position: relative; border-style: dashed !important; background: transparent; }
+  .pHit::before { content: "+"; position: absolute; left: 10px; top: 5px; font-weight: 700; font-size: 15px; color: var(--accent); }
+  .swapList .swapAlt { border-style: dashed !important; }
+  /* products already in the room carry the room's own color; products to add are outlined with a + */
+  #prodList .prodRow { background: color-mix(in srgb, var(--rc, var(--accent)) 12%, transparent); border-left: 3px solid var(--rc, var(--accent)); margin-top: 2px; }
+  #prodList .prodRow.open { border-left-width: 3px; border-left-color: var(--rc, var(--accent)); }
   .menuPanel.wide { width: min(760px, calc(100% - 16px)); }
   .qTable { width: 100%; border-collapse: collapse; font-size: 13px; }
   .qTable td, .qTable th { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
@@ -4817,7 +4822,7 @@
     var sig = r.id + '|' + JSON.stringify(r.products || [], function (k, v) { return k === 'snap' ? undefined : v; }) + '|' + CAT.length + '|' + measuresOf(r).area.toFixed(2) + '|' + JSON.stringify(r.layout) + '|' + trimOf(r).toFixed(2) + '|' + JSON.stringify(prodOpen) + '|' + (swapLine ? lineId(swapLine) : '') + '|' + JSON.stringify(r.openings || []) + r.trans + '|' + r.vents + '|' + stageOrder.join(',');
     if (box.contains(document.activeElement) && sig.split('|')[0] === prodSig.split('|')[0]) return;
     if (sig === prodSig) return; prodSig = sig;
-    box.textContent = '';
+    box.textContent = ''; box.style.setProperty('--rc', r.color || '');
     var tot = 0, lastStage = null, groupEl = null, groupTot = 0, groupHead = null;
     function closeGroup() { if (groupHead) groupHead.lastChild.textContent = money(groupTot); }
     sortedLines(r).forEach(function (x) {
