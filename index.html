@@ -880,6 +880,18 @@
     loadLevel(levels[Math.max(0, i - 1)]); render();
   }
   var jobItems = [];                                     // whole-job items that belong to no room: delivery, dumpster, dump runs (count items)
+  function workTotals() {                                // labor lines added up by work type and unit; hourly allowances count the hours included
+    if (!CAT.length) return [];
+    var by = {}, out = [];
+    quoteOf().lines.forEach(function (l) {
+      if (l.box_rounding || l.cat !== 'labor') return;
+      var unit = l.allowance ? 'HR' : l.unit, k = (l.step || 'Other') + '|' + unit;
+      if (!by[k]) { by[k] = { work_type: l.step || 'Other', qty: 0, unit: unit }; out.push(by[k]); }
+      by[k].qty += +l.quantity || 0;
+    });
+    out.forEach(function (o) { o.qty = Math.round(o.qty * 100) / 100; });
+    return out.sort(function (a, b) { var ia = STAGE_DEFS.findIndex(function (d) { return d[1] === a.work_type; }), ib = STAGE_DEFS.findIndex(function (d) { return d[1] === b.work_type; }); return ia - ib || (a.unit < b.unit ? -1 : 1); });
+  }
   function startFresh() {
     jobItems = [];
     idCounter = 1; levelCounter = 1; stairCounter = 1; levels = []; curLevel = null; rooms = [];
@@ -3045,6 +3057,7 @@
       }),
       estimate: estInfo(),                                // customer and estimate details, kept with the plan
       job_items: jobItems.map(function (j) { return { sku: j.sku, qty: j.qty }; }),
+      work_totals: workTotals(),                          // labor only, by work type and unit: how big the job is at a glance (Hub project page)
       report: planData()
     };
   }
