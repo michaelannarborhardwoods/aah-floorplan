@@ -3493,12 +3493,18 @@
     var q = Math.max(1, Math.ceil(Math.max(b.w, b.h) / 2400)), W = Math.floor(b.w / q), H = Math.floor(b.h / q);
     var c = document.createElement('canvas'); c.width = b.w; c.height = b.h;
     var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, b.w, b.h); x.drawImage(b.img, 0, 0, b.w, b.h);
-    var d = x.getImageData(0, 0, b.w, b.h).data, gray = new Uint8Array(W * H), hist = new Array(256).fill(0);
+    var d = x.getImageData(0, 0, b.w, b.h).data, gray = new Uint8Array(W * H), hist = new Array(256).fill(0), col = new Uint8Array(W * H);
     for (var gy = 0; gy < H; gy++) for (var gx = 0; gx < W; gx++) {
-      var m = 255;                                       // darkest pixel of the block, so thin lines survive shrinking
-      for (var yy = 0; yy < q; yy++) { var row = ((gy * q + yy) * b.w + gx * q) * 4; for (var xx = 0; xx < q; xx++) { var k = row + xx * 4, v = 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2]; if (v < m) m = v; } }
-      gray[gy * W + gx] = m; hist[m | 0]++;
+      var m = 255;                                       // darkest grey pixel of the block, so thin lines survive shrinking; coloured pixels (floor fills, hatching, coloured notes) are never walls
+      for (var yy = 0; yy < q; yy++) { var row = ((gy * q + yy) * b.w + gx * q) * 4; for (var xx = 0; xx < q; xx++) { var k = row + xx * 4, r0 = d[k], g0 = d[k + 1], b0 = d[k + 2], v = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
+        if (Math.max(r0, g0, b0) - Math.min(r0, g0, b0) > 60) { col[gy * W + gx] = 1; continue; }
+        if (v < m) m = v; } }
+      gray[gy * W + gx] = m;
     }
+    // A flooring hatch (Measure Square draws planks as coloured lines with mid-grey seams) fills a room with long lines that would
+    // read as walls. Near coloured hatching, only near-black lines count: wall outlines stay, plank seams go.
+    var hk = Math.max(3, Math.round(6 / q)), near = col.some(function (v) { return v; }) ? slide(col, W, H, -hk, hk, false, 0) : null;
+    for (var gi = 0; gi < W * H; gi++) { if (near && near[gi] && gray[gi] >= 100) gray[gi] = 255; hist[gray[gi]]++; }
     var tot = W * H, sumAll = 0; for (var i = 0; i < 256; i++) sumAll += i * hist[i];
     var wB = 0, sumB = 0, best = 0, thr = 100;           // Otsu: the dark/light split of this picture
     for (var t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; var wF = tot - wB; if (!wF) break; sumB += t * hist[t]; var mB = sumB / wB, mF = (sumAll - sumB) / wF, bt = wB * wF * (mB - mF) * (mB - mF); if (bt > best) { best = bt; thr = t; } }
