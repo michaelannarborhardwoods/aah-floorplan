@@ -311,6 +311,8 @@
   #inspector > * { flex-shrink: 0; }                     /* sections keep their full height; the panel scrolls instead of squeezing the product list */
   .prodAdd { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; padding: 10px; border-radius: 8px; background: color-mix(in srgb, var(--muted) 8%, transparent); }
   .prodAdd .addHead { font-weight: 700; font-size: 13px; }
+  .groupBanner { font-size: 13px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+  #prodList .groupRow { padding: 2px 0 6px; } .groupRow .pCtl { padding: 0 6px; flex-wrap: wrap; } .groupRow .pLine { cursor: default; }
   .jobList { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
   .jobRow { background: color-mix(in srgb, var(--rc) 14%, transparent); border-left: 3px solid var(--rc); border-radius: 6px; padding: 4px 6px; }
   .jobRow .pName { font-size: 13px; font-weight: 600; }
@@ -1973,7 +1975,7 @@
       ab.textContent = ''; ab.setAttribute('data-grp', grp);
       (grp === 'h' ? [['E', 0], ['NE', 45], ['N', 90], ['NW', 135], ['W', 180], ['SW', 225], ['S', 270], ['SE', 315]] : [['E\u2013W', 0], ['N\u2013S', 90], ['45\u00b0', 45], ['135\u00b0', 135]]).forEach(function (b) {
         var btn = document.createElement('button'); btn.textContent = b[0]; btn.setAttribute('data-angle', b[1]);
-        btn.addEventListener('click', function () { var rr = byId(selectedId); if (rr) { rr.layout.angle = b[1]; render(); } });
+        btn.addEventListener('click', function () { forSel(function (rr) { rr.layout.angle = normAngle(b[1], rr.layout.type); }); render(); notifyChange(); });
         ab.appendChild(btn);
       });
     }
@@ -4833,8 +4835,60 @@
   var prodOpen = {}, lineSeq = 1, swapLine = null;
   function lineId(ln) { if (!ln._id) ln._id = 'L' + (lineSeq++); return ln._id; }
   function unitShort(u) { return { SF: 'sf', LF: 'lf', EA: 'ea', SY: 'sy', HR: 'hr' }[u] || u; }
+  function groupRooms() { var ids = selIds(); return ids.length > 1 ? ids.map(byId).filter(function (q) { return q && q.closed; }) : null; }
+  var groupSwap = null;                                  // the product being swapped in every selected room
+  function renderGroupProducts(G) {                      // several rooms selected: one combined list, and every change goes to all of them
+    var box = el('prodList');
+    var sig = 'G|' + G.map(function (q) { return q.id + ':' + JSON.stringify(q.products || [], function (k, v) { return k === 'snap' ? undefined : v; }); }).join('|') + '|' + CAT.length + '|' + groupSwap;
+    if (sig === prodSig) return; prodSig = sig;
+    box.textContent = ''; box.style.setProperty('--rc', '');
+    var N = G.length, by = {}, order = [];
+    G.forEach(function (rr) { (rr.products || []).forEach(function (ln) {
+      var e = by[ln.sku]; if (!e) { e = by[ln.sku] = { sku: ln.sku, p: prodOf(ln), rooms: [], amt: 0 }; order.push(e); }
+      if (e.rooms.indexOf(rr) < 0) e.rooms.push(rr); var c = lineCalc(rr, ln); if (c.p) e.amt += c.amount;
+    }); });
+    order.sort(function (a, b) { return stageIdx(a.p ? stageOf(a.p) : 'other') - stageIdx(b.p ? stageOf(b.p) : 'other') || String(a.sku).localeCompare(String(b.sku)); });
+    var ban = mk('div', { 'class': 'groupBanner' });
+    ban.textContent = N + ' rooms selected: ' + G.map(function (q) { return q.name; }).join(', ') + '. Adding, swapping and removing here changes all of them. Install layout below applies to all of them too.';
+    box.appendChild(ban);
+    function ch() { prodSig = ''; render(); notifyChange(); }
+    var last = null, tot = 0;
+    order.forEach(function (e) {
+      var st = e.p ? stageOf(e.p) : 'other';
+      if (st !== last) { last = st; var gh = mk('div', { 'class': 'pGroup' }, '<span></span><span></span>'); gh.firstChild.textContent = STAGE_NAME[st] || st; box.appendChild(gh); }
+      var row = mk('div', { 'class': 'prodRow groupRow' + (groupSwap === e.sku ? ' swapping' : '') });
+      var top = mk('div', { 'class': 'pLine' }); var nm = mk('span', { 'class': 'pName' }); nm.textContent = e.p ? (e.p.pendingName || e.p.sku) : e.sku;
+      var cnt = mk('span', { 'class': 'pQty' }); cnt.textContent = e.rooms.length === N ? 'all ' + N + ' rooms' : e.rooms.length + ' of ' + N + ' rooms';
+      var am = mk('span', { 'class': 'pAmt2' }); am.textContent = money(e.amt); top.appendChild(nm); top.appendChild(cnt); top.appendChild(am); row.appendChild(top);
+      var act = mk('div', { 'class': 'pCtl' });
+      if (e.rooms.length < N && e.p) { var ad = mk('button'); ad.textContent = 'Add to the other ' + (N - e.rooms.length); ad.title = 'Missing from: ' + G.filter(function (q) { return e.rooms.indexOf(q) < 0; }).map(function (q) { return q.name; }).join(', ');
+        ad.addEventListener('click', function () { G.forEach(function (q) { if (e.rooms.indexOf(q) < 0) addLine(q, e.p, { quiet: true }); }); ch(); }); act.appendChild(ad); }
+      if (e.p) { var sw = mk('button'); sw.textContent = groupSwap === e.sku ? 'Cancel swap' : 'Swap in all'; sw.addEventListener('click', function () { groupSwap = groupSwap === e.sku ? null : e.sku; prodSig = ''; renderGroupProducts(G); }); act.appendChild(sw); }
+      var rm = mk('button', { 'class': 'danger' }); rm.textContent = e.rooms.length === N ? 'Remove from all' : 'Remove from these ' + e.rooms.length;
+      rm.addEventListener('click', function () { e.rooms.forEach(function (q) { q.products = (q.products || []).filter(function (ln) { if (ln.sku !== e.sku) return true; if (ln.link === 'install') q.noAutoInstall = true; if (ln.link === 'pattern') q.noAutoPattern = true; return false; }); }); if (groupSwap === e.sku) groupSwap = null; ch(); });
+      act.appendChild(rm); row.appendChild(act);
+      if (groupSwap === e.sku && e.p) {
+        var alts = CAT.filter(function (q) { return q !== e.p && q.unit === e.p.unit && stageOf(q) === st; }).sort(function (a, b) { return String(a.pendingName || a.sku).localeCompare(String(b.pendingName || b.sku)); });
+        var bx = mk('div', { 'class': 'swapList' }); bx.appendChild(mk('div', { 'class': 'caption' })).textContent = alts.length ? 'Swap in every room for:' : 'No other ' + (STAGE_NAME[st] || st).toLowerCase() + ' products sold by ' + unitShort(e.p.unit) + '.';
+        alts.slice(0, 40).forEach(function (q) {
+          var b = mk('button', { 'class': 'swapAlt' }); b.textContent = (q.pendingName || q.sku) + ' · ' + money(q.sell) + '/' + unitShort(q.unit);
+          b.addEventListener('click', function () { e.rooms.forEach(function (rr) { (rr.products || []).forEach(function (ln) { if (ln.sku !== e.sku) return; if (ln.link === 'install') rr.noAutoInstall = true; ln.sku = q.sku; ln.snap = snapOf(q); ln.stage = null; ln.link = null; if (q.unit === 'EA' && !ln.manual) ln.src = autoSrc(q); }); }); groupSwap = null; ch(); });
+          bx.appendChild(b);
+        });
+        row.appendChild(bx);
+      }
+      box.appendChild(row); tot += e.amt;
+    });
+    if (!order.length) box.appendChild(mk('div', { 'class': 'caption' }, 'None of these rooms has products yet. Add them below and they go into every selected room.'));
+    else box.appendChild(mk('div', { 'class': 'caption' }, '<b>Selected rooms ' + money(tot) + '</b> · hourly at the low end, flooring before box rounding. To change one room\'s amounts, select just that room.'));
+    var wb = el('prodWarn'); wb.textContent = '';
+    G.forEach(function (q) { roomWarnings(q).forEach(function (w) { var d = mk('div', { 'class': 'pWarn' }); d.textContent = q.name + ': ' + w.t; wb.appendChild(d); }); });
+    el('prodSearchHint').classList.add('hidden');
+    renderProdSearch(G[0]);
+  }
   function renderProducts(r) {
     var box = el('prodList'); if (!box) return;
+    var G = groupRooms(); if (G && G.length > 1) { G.forEach(syncLinks); renderGroupProducts(G); return; }
     syncLinks(r);
     var sig = r.id + '|' + JSON.stringify(r.products || [], function (k, v) { return k === 'snap' ? undefined : v; }) + '|' + CAT.length + '|' + measuresOf(r).area.toFixed(2) + '|' + JSON.stringify(r.layout) + '|' + trimOf(r).toFixed(2) + '|' + JSON.stringify(prodOpen) + '|' + (swapLine ? lineId(swapLine) : '') + '|' + JSON.stringify(r.openings || []) + r.trans + '|' + r.vents + '|' + stageOrder.join(',');
     if (box.contains(document.activeElement) && sig.split('|')[0] === prodSig.split('|')[0]) return;
@@ -5004,8 +5058,8 @@
     if (S.left) host.appendChild(mk('div', { 'class': 'pWarn' })).textContent = 'Not understood: "' + S.left + '". Add it from the search, or teach it in Templates → Quick words.';
     var go = mk('button', { 'class': 'primary' }); go.textContent = 'Add the checked items';
     go.addEventListener('click', function () {
-      S.items.forEach(function (q) { if (q.p && q.on !== false) addLine(r, q.p, { quiet: true }); });
-      if (S.tpl) r.tpl = S.tpl.name;
+      var G = groupRooms(), targets = G && G.length > 1 ? G : [r];
+      targets.forEach(function (rr) { S.items.forEach(function (q) { if (q.p && q.on !== false && (rr === r || !(rr.products || []).some(function (ln) { return ln.sku === q.p.sku; }))) addLine(rr, q.p, { quiet: true }); }); if (S.tpl) rr.tpl = S.tpl.name; });
       scopePrev = null; el('scopeText').value = ''; prodSig = ''; renderScopePreview(r); render(); notifyChange();
     });
     var no = mk('button'); no.textContent = 'Cancel'; no.addEventListener('click', function () { scopePrev = null; renderScopePreview(r); });
@@ -5130,7 +5184,7 @@
       b.innerHTML = '<span></span><span class="caption"></span>';
       b.firstChild.textContent = p.pendingName || p.sku;
       b.lastChild.textContent = money(p.sell) + '/' + ({ SF: 'sq ft', LF: 'lin ft', EA: 'ea', SY: 'sq yd', HR: 'hr' }[p.unit] || p.unit) + (p.width ? ' · ' + fmtIn(p.width) : '') + (p.finish ? ' · ' + p.finish.toLowerCase() : '') + (p.pending ? ' · not in app yet' : '');
-      b.addEventListener('click', function () { addLine(r, p); el('prodSearch').value = ''; prodBrowse = false; renderProdSearch(r); });
+      b.addEventListener('click', function () { var G = groupRooms(); if (G && G.length > 1) { G.forEach(function (q) { if (!(q.products || []).some(function (ln) { return ln.sku === p.sku; })) addLine(q, p, { quiet: true }); }); prodSig = ''; render(); notifyChange(); } else addLine(r, p); el('prodSearch').value = ''; prodBrowse = false; renderProdSearch(r); });
       res.appendChild(b);
     }
     var nTab = others.length ? 15 : 30;
@@ -5821,6 +5875,7 @@
     if (!has) { openMode = null; return; }
     [el('iName'), el('mName')].forEach(function (inp) { if (document.activeElement !== inp) inp.value = r.name; });
     el('iStats').innerHTML = statsHtml(r); el('mStats').innerHTML = statsHtml(r);
+    var Gs = groupRooms(); if (Gs && Gs.length > 1) { var ga = 0, gp = 0; Gs.forEach(function (q) { var m = measuresOf(q); ga += m.area; gp += trimOf(q); }); el('iStats').innerHTML = '<div class="st"><span>' + Gs.length + ' rooms selected</span><b>' + ga.toFixed(1) + ' sq ft</b></div><div class="st"><span>Trim (less openings)</span><b>' + formatFeetInches(gp) + '</b></div>'; }
     var sig = r.id + '|' + JSON.stringify(r.openings || []) + '|' + cornersOf(r).length;
     renderProducts(r);
     var mi = el('multiInfo'), ids = selIds();
@@ -6075,10 +6130,10 @@
     el(id).addEventListener('change', apply);
     el(id).addEventListener('keydown', function (e) { if (e.key === 'Enter') apply(); });
   });
-  el('layoutType').addEventListener('change', function () { var r = byId(selectedId); if (!r) return; r.layout.type = el('layoutType').value; if (r.layout.angle !== null) r.layout.angle = normAngle(r.layout.angle, r.layout.type); render(); });
+  el('layoutType').addEventListener('change', function () { forSel(function (r) { r.layout.type = el('layoutType').value; if (r.layout.angle !== null) r.layout.angle = normAngle(r.layout.angle, r.layout.type); }); render(); notifyChange(); });
   function inchVal(t) { t = String(t).replace(/["″]/g, '').trim(); var v = parseInchPart(t); return v === null ? NaN : v; }
   ['patL', 'patW'].forEach(function (id) {
-    el(id).addEventListener('change', function () { var r = byId(selectedId); if (!r) return; var v = inchVal(el(id).value); if (!(v > 0)) { render(); return; } r.layout[id === 'patL' ? 'pieceL' : 'pieceW'] = v; render(); notifyChange(); });
+    el(id).addEventListener('change', function () { var v = inchVal(el(id).value); if (!(v > 0)) { render(); return; } forSel(function (r) { r.layout[id === 'patL' ? 'pieceL' : 'pieceW'] = v; }); render(); notifyChange(); });
   });
   function setPatView(v) { patView = v; el('pvPlan').classList.toggle('on', v === 'plan'); el('pvInstall').classList.toggle('on', v === 'install'); el('pvClient').classList.toggle('on', v === 'client'); draw(); }
   el('pvPlan').addEventListener('click', function () { setPatView('plan'); });
@@ -6090,27 +6145,29 @@
   ['patOffA', 'patOffB'].forEach(function (id) {
     el(id).addEventListener('change', function () { var r = byId(selectedId); if (!r) return; var t = el(id).value.trim(), neg = /^-/.test(t), v = inchVal(t.replace(/^-/, '')); if (!isFinite(v)) { render(); return; } r.layout[id === 'patOffA' ? 'offA' : 'offB'] = neg ? -v : v; render(); notifyChange(); });
   });
+  function forSel(fn) { var ids = selIds(); (ids.length ? ids : [selectedId]).forEach(function (id) { var q = byId(id); if (q && q.closed) fn(q); }); }   // layout edits go to every selected room
   function normAngle(a, type) { var m = (type === 'herringbone' || type === 'chevron') ? 360 : 180; return ((a % m) + m) % m; }
   function applyAngle() {
-    var r = byId(selectedId); if (!r) return;
     var t = el('layoutAngle').value.trim();
-    if (t === '') r.layout.angle = null;
-    else { var v = parseFloat(t); if (isFinite(v) && /^-?\d+(\.\d+)?$/.test(t)) r.layout.angle = normAngle(v, r.layout.type); }
-    render();
+    forSel(function (r) {
+      if (t === '') r.layout.angle = null;
+      else { var v = parseFloat(t); if (isFinite(v) && /^-?\d+(\.\d+)?$/.test(t)) r.layout.angle = normAngle(v, r.layout.type); }
+    });
+    render(); notifyChange();
   }
   el('layoutAngle').addEventListener('change', applyAngle);
   el('layoutAngle').addEventListener('keydown', function (e) { if (e.key === 'Enter') el('layoutAngle').blur(); });
-  el('angleClear').addEventListener('click', function () { var r = byId(selectedId); if (r) { r.layout.angle = null; render(); } });
-  el('borderOn').addEventListener('change', function () { var r = byId(selectedId); if (r) { r.layout.border.on = el('borderOn').checked; render(); } });
+  el('angleClear').addEventListener('click', function () { forSel(function (r) { r.layout.angle = null; }); render(); notifyChange(); });
+  el('borderOn').addEventListener('change', function () { forSel(function (r) { r.layout.border.on = el('borderOn').checked; }); render(); notifyChange(); });
   el('borderW').addEventListener('change', function () {
-    var r = byId(selectedId); if (!r) return; var t = el('borderW').value.trim(), v = t === '' ? 0 : (/^[\d.\s\/]+"?$/.test(t) ? (function () { var q = parseInchPart(t.replace('"', '').trim()); return q ? q / 12 : null; })() : parseLength(t));
-    if (v !== null) r.layout.border.width = v; render();
+    var t = el('borderW').value.trim(), v = t === '' ? 0 : (/^[\d.\s\/]+"?$/.test(t) ? (function () { var q = parseInchPart(t.replace('"', '').trim()); return q ? q / 12 : null; })() : parseLength(t));
+    if (v !== null) forSel(function (r) { r.layout.border.width = v; }); render(); notifyChange();
   });
   el('borderW').addEventListener('keydown', function (e) { if (e.key === 'Enter') el('borderW').blur(); });
   ['borderRows', 'borderSpecies'].forEach(function (id) {
-    el(id).addEventListener('input', function () { var r = byId(selectedId); if (!r) return; var n = parseInt(el(id).value, 10); r.layout.border[id === 'borderRows' ? 'rows' : 'species'] = isFinite(n) && n > 0 ? n : 0; draw(); notifyChange(); });
+    el(id).addEventListener('input', function () { var n = parseInt(el(id).value, 10); forSel(function (r) { r.layout.border[id === 'borderRows' ? 'rows' : 'species'] = isFinite(n) && n > 0 ? n : 0; }); draw(); notifyChange(); });
   });
-  el('borderDetails').addEventListener('input', function () { var r = byId(selectedId); if (r) { r.layout.border.details = el('borderDetails').value.slice(0, 200); notifyChange(); } });
+  el('borderDetails').addEventListener('input', function () { var v = el('borderDetails').value.slice(0, 200); forSel(function (r) { r.layout.border.details = v; }); notifyChange(); });
   el('cutBorder').addEventListener('change', function () { var k = curCut(); if (k && k.c) { k.c.border = el('cutBorder').checked; render(); } });
   el('cutRemove').addEventListener('click', function () { var k = curCut(); if (!k || !k.c) return; k.r.cuts.splice(selCut.idx, 1); selCut = null; render(); });
   el('addStair').addEventListener('click', function () { var st = makeStair(); curLevel.stairs.push(st); selStair = st.id; render(); });
