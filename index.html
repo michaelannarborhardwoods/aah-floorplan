@@ -2115,16 +2115,19 @@
   function toScreen(p) { return { x: view.ox + p.x * view.sc, y: view.oy - p.y * view.sc }; }
   function toPlan(s) { return { x: (s.x - view.ox) / view.sc, y: (view.oy - s.y) / view.sc }; }
 
+  var shot = null;           // { cv, w, h, dpr } while a picture of the plan is drawn for the PDF (light colors, nothing selected)
   function draw() {
-    var cv = el('plan'), dpr = window.devicePixelRatio || 1;
-    var w = cv.clientWidth, h = cv.clientHeight;
+    var cv = shot ? shot.cv : el('plan'), dpr = shot ? shot.dpr : window.devicePixelRatio || 1;
+    var w = shot ? shot.w : cv.clientWidth, h = shot ? shot.h : cv.clientHeight;
     if (!w || !h) return;
     cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
     var ctx = cv.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    if (!drag && !edit) view = baseView(w, h);
-    var C = { card: cssVar('--card'), wall: cssVar('--wall'), close: cssVar('--closing'), acc: cssVar('--accent'), muted: cssVar('--muted'), text: cssVar('--text'), line: cssVar('--line') };
+    if (shot) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h); }
+    if (shot || (!drag && !edit)) view = baseView(w, h);
+    var C = shot ? { card: '#ffffff', wall: '#1d1d1b', close: '#9a4b00', acc: '#2f6b3c', muted: '#6b6a66', text: '#1d1d1b', line: '#dcdad4' }
+      : { card: cssVar('--card'), wall: cssVar('--wall'), close: cssVar('--closing'), acc: cssVar('--accent'), muted: cssVar('--muted'), text: cssVar('--text'), line: cssVar('--line') };
     var order = rooms.slice().sort(function (a, b) { return (a.id === activeId) - (b.id === activeId); });   // active room last
     var bgI = curBg();
     if (bgI && bgI.show && bgI.img && bgI.img.complete && bgI.img.naturalWidth) {
@@ -5273,6 +5276,34 @@
     if (m) m.textContent = !pct && v > lab ? 'Capped at the labor total, ' + money(lab) + '.' : '';
     return { amt: amt, label: 'Discount' + (pct ? ' ' + (+v.toFixed(2)) + '% of labor' : ' on labor') + (why ? ' (' + why + ')' : ''), pct: pct ? v : null };
   }
+  // Client-view pictures of each level for the PDF: drawn off screen, with the plan image hidden and nothing selected; everything is put back after.
+  function planShots() {
+    saveLevelState();
+    var K = { rooms: rooms, curLevel: curLevel, activeId: activeId, selectedId: selectedId, selSet: selSet, patView: patView, zoom: zoom, view: view, drag: drag, edit: edit, marquee: marquee, rectDrag: rectDrag, guides: guides, snapTarget: snapTarget, hoverCorner: hoverCorner, selStair: selStair, bgMode: bgMode, autoCands: autoCands, showScopes: showScopes };
+    var out = [], multi = levels.filter(function (lv) { return levelRooms(lv).some(function (r) { return r.closed; }); }).length > 1;
+    try {
+      levels.forEach(function (lv) {
+        var rs = levelRooms(lv).filter(function (r) { return r.closed; }); if (!rs.length) return;
+        curLevel = lv; rooms = rs; activeId = null; selectedId = null; selSet = []; patView = 'client'; zoom = { k: 1, dx: 0, dy: 0 };
+        drag = null; edit = null; marquee = null; rectDrag = null; guides = []; snapTarget = null; hoverCorner = null; selStair = null; bgMode = null; autoCands = []; showScopes = false;
+        var bg = lv.bg, bs = bg && bg.show; if (bg) bg.show = false;
+        var W0 = 1000, H0 = 680, T = 44, D = 2.2, pc = document.createElement('canvas');
+        try { shot = { cv: pc, w: W0, h: H0, dpr: D }; draw(); } finally { shot = null; if (bg) bg.show = bs; }
+        var cv = document.createElement('canvas'); cv.width = W0 * D; cv.height = (H0 + T) * D;
+        var g = cv.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, cv.width, cv.height); g.scale(D, D);
+        g.fillStyle = '#1d1d1b'; g.font = 'bold 18px Helvetica, Arial, sans-serif'; g.textBaseline = 'alphabetic'; g.fillText('Floor plan' + (multi ? ': ' + lv.name : ''), 20, 28);
+        g.fillStyle = '#6b6a66'; g.font = '12px Helvetica, Arial, sans-serif'; var sub = 'Colors show the flooring for each room'; g.fillText(sub, W0 - 20 - g.measureText(sub).width, 28);
+        g.strokeStyle = '#dcdad4'; g.lineWidth = 1; g.beginPath(); g.moveTo(20, T - 6); g.lineTo(W0 - 20, T - 6); g.stroke();
+        g.drawImage(pc, 0, T, W0, H0);
+        out.push({ name: lv.name, w: cv.width, h: cv.height, data: atob(cv.toDataURL('image/jpeg', 0.88).split(',')[1]) });
+      });
+    } finally {
+      rooms = K.rooms; curLevel = K.curLevel; activeId = K.activeId; selectedId = K.selectedId; selSet = K.selSet; patView = K.patView; zoom = K.zoom; view = K.view;
+      drag = K.drag; edit = K.edit; marquee = K.marquee; rectDrag = K.rectDrag; guides = K.guides; snapTarget = K.snapTarget; hoverCorner = K.hoverCorner; selStair = K.selStair; bgMode = K.bgMode; autoCands = K.autoCands; showScopes = K.showScopes;
+      draw();
+    }
+    return out;
+  }
   function estimateModel() {
     var Q = quoteOf();
     function r2(v) { return Math.round((+v || 0) * 100) / 100; }
@@ -5468,7 +5499,14 @@
       heads.forEach(function (h) { if (h.gap == null || h.gap > 1e8) return; var want = Math.max(0, Math.ceil(iso + 4 - (h.gap - h.ex))); if (want !== (HX[h.i] || 0)) { HX[h.i] = want; changed = true; } });
       if (!changed) break;
     }
-    pages.forEach(function (p, i) { ops = p; txtR(R, 24, 'Page ' + (i + 1) + ' of ' + pages.length, false, 7); });
+    var land = {};                                       // floor plan pages (landscape), after the totals; the plan is a picture so Hub reads nothing new
+    (M.plans || []).forEach(function (pl) {
+      ops = []; pages.push(ops); land[pages.length - 1] = true;
+      var nm = 'Im' + (imgs.length + 1); imgs.push({ nm: nm, w: pl.w, h: pl.h, data: pl.data });
+      var bw = H - 72, bh = W - 72, k = Math.min(bw / pl.w, bh / pl.h), iw = pl.w * k, ih = pl.h * k;
+      ops.push('q ' + iw.toFixed(2) + ' 0 0 ' + ih.toFixed(2) + ' ' + ((H - iw) / 2).toFixed(2) + ' ' + (W - 36 - ih).toFixed(2) + ' cm /' + nm + ' Do Q');
+    });
+    pages.forEach(function (p, i) { ops = p; txtR(land[i] ? H - 36 : R, 24, 'Page ' + (i + 1) + ' of ' + pages.length, false, 7); });
     // assemble the file: catalog, pages, fonts, then one image object per picture
     var objs = [], np = pages.length, imgBase = 5 + np * 2;
     objs[1] = '<< /Type /Catalog /Pages 2 0 R >>';
@@ -5479,7 +5517,7 @@
     var xo = imgs.map(function (im, j) { return '/' + im.nm + ' ' + (imgBase + j) + ' 0 R'; }).join(' ');
     pages.forEach(function (p, i) {
       var content = p.join('\n'), pn = 5 + i * 2;
-      objs[pn] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>' + (xo ? ' /XObject << ' + xo + ' >>' : '') + ' >> /Contents ' + (pn + 1) + ' 0 R >>';
+      objs[pn] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + (land[i] ? H + ' ' + W : W + ' ' + H) + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>' + (xo ? ' /XObject << ' + xo + ' >>' : '') + ' >> /Contents ' + (pn + 1) + ' 0 R >>';
       objs[pn + 1] = '<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream';
     });
     imgs.forEach(function (im, j) { objs[imgBase + j] = '<< /Type /XObject /Subtype /Image /Width ' + im.w + ' /Height ' + im.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + im.data.length + ' >>\nstream\n' + im.data + '\nendstream'; });
@@ -5669,6 +5707,7 @@
       '<label class="row" style="gap:6px">Address <input id="pdfAddr" type="text" autocomplete="off" style="flex:1"></label>' +
       '<label class="row" style="gap:6px">Phone <input id="pdfPhone" type="tel" autocomplete="off" style="flex:1"> Email <input id="pdfEmail" type="email" autocomplete="off" style="flex:1"></label>' +
       '<label class="row" style="gap:6px">Estimate name <input id="pdfName" type="text" autocomplete="off" style="flex:1" placeholder="e.g. Main floor refinish"></label>' +
+      '<label class="chk"><input type="checkbox" id="pdfPlan" checked> Include the floor plan (client view, a page per level at the end)</label>' +
       '<label class="row" style="gap:6px">Sales tax % on materials <input id="pdfTax" type="number" step="0.01" min="0" value="6" style="width:90px"></label>' +
       '<label class="row" style="gap:6px">Labor discount <input id="pdfDisc" type="text" autocomplete="off" placeholder="$500 or 10%" style="width:120px"> <input id="pdfDiscWhy" type="text" autocomplete="off" placeholder="Reason (optional)" style="flex:1"></label><span class="caption" id="pdfDiscMsg"></span>' +
       '<span class="caption">Tax is on material lines only (not labor, labor and materials, or freight). The PDF is laid out like a Measure Square estimate: attach it to the estimate in Hardwood Hub and it reads the lines and totals.</span>');
@@ -5806,6 +5845,7 @@
     el('qPdf').addEventListener('click', function () {
       var msg = el('pdfMsgQ'), M = estimateModel(), name = pdfFileName(M);
       if (!M.count) { msg.textContent = 'Add products to the rooms first.'; return; }
+      if (el('pdfPlan').checked) { try { M.plans = planShots(); } catch (e) { M.plans = []; msg.textContent = 'Could not draw the floor plan; the PDF has the estimate only.'; } }
       var blob = new Blob([estimatePdf(M)], { type: 'application/pdf' });
       saveFile(name, blob, function (ok, why) { msg.textContent = ok ? 'Saved ' + name : why === 'cancelled' ? 'Not saved.' : 'Could not save the PDF here.'; setTimeout(function () { msg.textContent = ''; }, 6000); });
     });
