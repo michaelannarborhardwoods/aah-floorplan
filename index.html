@@ -4429,31 +4429,14 @@
   }
   var SCOPE_COLORS = ['#2f6b3c', '#9a4b00', '#2b5c8a', '#7a3d7a', '#8a6d1f', '#a32020', '#2f7a72', '#555'];
 
-  // ---------- room marks: trim along the walls and lettered work groups (hidden in Client view) ----------
-  var MARK_GROUPS = [
-    { k: 'D', name: 'Demo', st: ['demo_trim', 'demo_floor', 'doors'], bg: '#FAECE7', fg: '#712B13' },
-    { k: 'P', name: 'Prep', st: ['prep', 'moving', 'cleanup'], bg: '#EAF3DE', fg: '#27500A' },
-    { k: 'F', name: 'Flooring and install', st: ['flooring', 'install'], bg: '#EEEDFE', fg: '#3C3489' },
-    { k: 'R', name: 'Repairs', st: ['repairs'], bg: '#FBEAF0', fg: '#72243E' },
-    { k: 'V', name: 'Vents and transitions', st: ['transitions'], bg: '#E6F1FB', fg: '#0C447C' },
-    { k: 'S', name: 'Sand, stain, seal, finish', st: ['sanding', 'sand_addons', 'stain', 'seal', 'finish'], bg: '#E1F5EE', fg: '#085041' },
-    { k: 'T', name: 'Trim and door cutting', st: ['trim', 'trim_labor', 'door_cut'], bg: '#FAEEDA', fg: '#633806' },
-    { k: 'ST', name: 'Stairs', st: ['stairs'], bg: '#EEEDE9', fg: '#3D3A33' },
-    { k: 'W', name: 'Shop work', st: ['shop'], bg: '#E6EEF5', fg: '#2B4257' },
-    { k: 'M', name: 'Miscellaneous', st: ['fees', 'other'], bg: '#F1EFE8', fg: '#444441' }];
+  // ---------- room marks: trim along the walls, plus a warning when trim looks missing (hidden in Client view) ----------
   var TRIM_BLUE = '#378ADD', chipHits = [];
   function roomMarkInfo(r) {
     var have = {}, cnt = {};
     (r.products || []).forEach(function (ln) { var st = lineStage(ln); have[st] = true; });
     var chips = [];
-    MARK_GROUPS.forEach(function (g) {
-      if (!g.st.some(function (k) { return have[k]; })) return;
-      var lab = g.k;
-      if (g.k === 'V' && +r.vents > 0) lab = 'V' + (+r.vents);
-      chips.push({ g: g, lab: lab });
-    });
     var newFloor = !!have.flooring, removed = !!have.demo_trim, newTrim = !!have.trim, trimLabor = !!have.trim_labor;
-    if ((removed && !trimLabor && !newTrim) || (newFloor && !newTrim && !trimLabor && !removed)) chips.push({ g: { k: '!', name: 'Trim missing', bg: '#FCEBEB', fg: '#791F1F', st: [] }, lab: 'no T', warn: true });
+    if ((removed && !trimLabor && !newTrim) || (newFloor && !newTrim && !trimLabor && !removed)) chips.push({ g: { k: '!', name: 'Trim missing', bg: '#FCEBEB', fg: '#791F1F', st: [] }, lab: 'No trim', warn: true });
     var trim = newTrim ? 'new' : (trimLabor || removed) ? 'reinstall' : null;
     return { chips: chips, trim: trim };
   }
@@ -5257,7 +5240,6 @@
       header();
     }
     function need(h) { if (y - h < 50) { var c = seg && seg.col; if (seg) closeSeg(y); newPage(false); if (c) { y -= 2; openSeg(c); } } }
-    var CHIP = {}; MARK_GROUPS.forEach(function (gp) { gp.st.forEach(function (k) { CHIP[STAGE_NAME[k]] = gp; }); });
     // Hub finds a room name by the white space around it, measured against the document's own line pitch. Lay out once, measure the
     // pitch the way Hub does, then give each room heading just enough extra room under its name.
     var HX = [], heads, base;
@@ -5268,24 +5250,16 @@
       if (r.t === 'heading') {                           // room heading: darker band; the name is text (Hub's room), sq ft is a picture
         var ex = HX[hN] || 0; need(90 + ex); y -= 14; var top = y, hb = tintOf(r.color, 0.22), bh = 24 + ex; openSeg(r.color);
         block(top, top - bh, r.color, 0.22); txt(C.item[0], top - 16, r.text, true, 11);
-        var gps = MARK_GROUPS.filter(function (gp) { return (r.steps || []).some(function (st) { return CHIP[st] === gp; }); }), sub2 = top - 36;
         if (r.area) pic(C.item[0], top - 35, 140, 13, hb, function (g) { g.font = '600 9px ' + FONT; g.fillStyle = '#444'; g.fillText(r.area, 0, 10); });
-        if (gps.length && bh >= 56) pic(C.item[0], top - 53, 520, 14, hb, function (g) {   // the work in this room, as the plan's letter chips
-          g.font = '600 8.5px ' + FONT; var need0 = 0; gps.forEach(function (gp) { need0 += 32 + g.measureText(gp.name).width; }); if (need0 > 515) g.scale(515 / need0, 1);
-          var x = 0; gps.forEach(function (gp) { g.font = 'bold 8px ' + FONT;
-            g.fillStyle = gp.bg; g.beginPath(); if (g.roundRect) g.roundRect(x, 1, 14, 11, 2.5); else g.rect(x, 1, 14, 11); g.fill();
-            g.fillStyle = gp.fg; g.textAlign = 'center'; g.fillText(gp.k, x + 7, 9.6); g.textAlign = 'left'; g.fillStyle = '#333'; g.font = '600 8.5px ' + FONT; g.fillText(gp.name, x + 18, 9.8); x += 18 + g.measureText(gp.name).width + 14; });
-        });
         (r.info || []).forEach(function (t, k) { pic(C.item[0], top - 35 - k * 13, 520, 13, hb, function (g) { g.font = '600 8.5px ' + FONT; g.fillStyle = '#444'; g.fillText(t, 0, 10); }); });
         openHead = { i: hN, p: pages.length, y: top - 16, ex: ex }; heads.push(openHead); hN++; base.push({ p: pages.length, y: top - 16 });
         y = top - bh;
       }
-      else if (r.t === 'stage') {                        // D/F/V/S/T chip + stage name, as on the quote screen
-        need(70); var st = y, bg = tintOf(r.color, 0.07), gp = CHIP[r.text];
+      else if (r.t === 'stage') {                        // stage name, as on the quote screen
+        need(70); var st = y, bg = tintOf(r.color, 0.07);
         block(st, st - 18, r.color, 0.07);
         pic(C.item[0], st - 15, 260, 13, bg, function (g) {
           var x = 0;
-          if (gp) { g.fillStyle = gp.bg; g.beginPath(); if (g.roundRect) g.roundRect(0, 1, 14, 11, 2.5); else g.rect(0, 1, 14, 11); g.fill(); g.fillStyle = gp.fg; g.font = 'bold 8px ' + FONT; g.textAlign = 'center'; g.fillText(gp.k, 7, 9.6); g.textAlign = 'left'; x = 19; }
           g.fillStyle = '#5f6368'; g.font = 'bold 8px ' + FONT; g.fillText(String(r.text).toUpperCase().split('').join(' '), x, 9.6);
         });
         line(L + 14, st - 18, R - 10, st - 18, 0.4, 0.9); y = st - 18;
@@ -5418,7 +5392,6 @@
     if (Q.lines.length) host.appendChild(sumT);
     var t = mk('table', { 'class': 'qTable' }), tb = mk('tbody'); t.appendChild(tb);
     function tr(cells, cls, R) { var row = mk('tr', { 'class': cls || '' }); cells.forEach(function (c, i) { var td = mk(i === 0 && cls === 'qHead' ? 'th' : 'td'); td.textContent = c; row.appendChild(td); }); tb.appendChild(tint(row, R)); return row; }
-    function stageGroup(st) { for (var i = 0; i < MARK_GROUPS.length; i++) if (MARK_GROUPS[i].st.indexOf(st) >= 0) return MARK_GROUPS[i]; return null; }
     Q.levels.forEach(function (L) {
       if (!L.rooms.some(function (R) { return R.lines.length; })) return;
       tr([L.name, '', '', ''], 'qLevel');
@@ -5427,8 +5400,7 @@
         var hd = tr([R.name, R.area ? R.area.toFixed(1) + ' sq ft' : '', '', ''], 'qRoom', R);
         var lastSt = null;
         R.lines.forEach(function (x) {
-          var stq = lineStage(x.ln); if (stq !== lastSt) { lastSt = stq; var sg = stageGroup(stq), srow = tr([STAGE_NAME[stq], '', '', ''], 'qStep', R);
-            if (sg) { var ch = mk('span', { 'class': 'qChip' }); ch.textContent = sg.k; ch.style.background = sg.bg; ch.style.color = sg.fg; srow.firstChild.insertBefore(ch, srow.firstChild.firstChild); } }
+          var stq = lineStage(x.ln); if (stq !== lastSt) { lastSt = stq; tr([STAGE_NAME[stq], '', '', ''], 'qStep', R); }
           var p = x.c.p, fl = isFlooring(p);
           tr([(p.pendingName || p.sku) + (x.ln.part && x.ln.part !== 'room' ? ' (' + x.ln.part + ')' : ''), x.c.hourly ? x.c.lo + '–' + x.c.hi + ' hr' : qtyText(fl ? x.c.net : x.c.qty, p.unit) + (fl ? ' + ' + x.c.waste + '%' : ''),
               money(p.sell), x.c.hourly ? money(lineAmt(x.c.lo, p.sell)) + '–' + money(x.c.amountHi) : money(lineAmt(fl ? x.c.net * (1 + x.c.waste / 100) : x.c.qty, p.sell))], '', R);
