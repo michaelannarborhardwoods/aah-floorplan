@@ -291,7 +291,6 @@
   #topBar .tb.on svg { color: var(--accent); }
   #eSum { margin-left: auto; text-align: right; font-size: 12px; color: var(--muted); line-height: 1.35; padding-left: 10px; }
   #eSum b { color: var(--text); font-size: 15px; }
-  #bRect.on, #bDraw.on { background: var(--accent); color: var(--accent-text); }
   #inspector { position: absolute; top: 8px; right: 8px; bottom: 8px; width: 380px; z-index: 7; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; box-shadow: 0 6px 22px rgba(0,0,0,.16); display: flex; flex-direction: column; gap: 8px; }
   #inspector.hidden, #miniIns.hidden { display: none; }
   #app.ins-open #stage { padding-right: 396px; }
@@ -5458,9 +5457,8 @@
     var app = mk('div', { id: 'app', 'class': 'mode-build' });
     var bar = mk('header', { id: 'topBar' });
     var bb = mk('div', { id: 'buildBar' },
-      '<button id="bImport">Add PDF or image</button><button id="bScale" class="hidden">Set scale</button>' +
       '<button id="bConnect">Connect laser</button><button id="bReset" class="hidden">Reset laser</button><span id="barLaser">Laser not connected</span>' +
-      '<span class="spacer"></span><select id="bLevel" aria-label="Level"></select><button id="bStairs">+ Add stairs</button><button id="bDraw">Draw room or rectangle</button><button id="bRect">Drag a rectangle</button>' +
+      '<span class="spacer"></span><select id="bLevel" aria-label="Level"></select>' +
       '<button id="toEdit" class="primary">Edit plan &rarr;</button>');
     var eb = mk('div', { id: 'editBar' },
       '<span class="grp">' + tb('toBuild', 'back', 'Build') + '</span>' +
@@ -5535,7 +5533,6 @@
     el('iLayout').appendChild(el('layoutRow')); el('layoutRow').open = true;
     document.body.classList.add('app');
     // wiring
-    el('bImport').addEventListener('click', function () { el('importBtn').click(); });
     function toolBtn(mode, start) {                    // a top-bar tool is an on/off switch: click it again to turn it off and go back to adjusting the plan
       return function () {
         showMenu(null);
@@ -5554,7 +5551,6 @@
     }
     el('crAdd').addEventListener('click', typedRect);
     ['crL', 'crW'].forEach(function (id) { el(id).addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (id === 'crL' && !el('crW').value) el('crW').focus(); else typedRect(); } }); });
-    el('bRect').addEventListener('click', function () { showMenu(null); setRectMode(!rectMode); renderShell(); });
     el('eRect').addEventListener('click', function () { showMenu(null); noteMode = false; setRectMode(!rectMode); renderShell(); });
     el('eSelect').addEventListener('click', function () {  // on/off: drag a box or tap rooms to select several
       showMenu(null); selMode = !selMode;
@@ -5574,17 +5570,14 @@
       el('plan').style.cursor = noteMode ? 'crosshair' : 'default';
       bgNote = noteMode ? { text: 'Click the floor where the note goes (a squeak, a repair, anything to remember). Click Note again to stop.' } : null; renderUnderlay(); render(); renderShell();
     });
-    el('bScale').addEventListener('click', toolBtn('scale', function () { el('scaleMode').click(); }));
     el('bConnect').addEventListener('click', connect);
     el('bReset').addEventListener('click', resetLaser);
-    el('bDraw').addEventListener('click', toolBtn('trace', function () { el('traceMode').click(); }));
     el('eDraw').addEventListener('click', toolBtn('trace', function () { el('traceMode').click(); }));
     el('eMeasure').addEventListener('click', toolBtn('measure', function () { el('measureMode').click(); }));
     el('bLevel').addEventListener('change', function () {
       if (el('bLevel').value === 'add') { addLevel(); return; }
       var lv = levels.filter(function (l) { return String(l.id) === el('bLevel').value; })[0]; if (lv) switchLevel(lv);
     });
-    el('bStairs').addEventListener('click', function () { el('addStair').click(); setMode('edit'); showMenu('stairs'); });
     el('toEdit').addEventListener('click', function () { setMode('edit'); });
     el('toBuild').addEventListener('click', function () { setMode('build'); });
     MENUS.forEach(function (m) { el('menu-' + m.k).addEventListener('click', function () { showMenu(openMenu === m.k ? null : m.k); }); });
@@ -5692,6 +5685,7 @@
   }
   function setMode(m) {
     appMode = m; el('app').className = 'mode-' + m; showMenu(null); if (bgMode) setBgMode(null); openMode = null;
+    if (m === 'build') { if (rectMode) setRectMode(false); noteMode = false; selMode = false; ventMode = false; transMode = false; }   // Build is for laser measuring only
     render(); setTimeout(draw, 0);
   }
   function statsHtml(r) {
@@ -5724,15 +5718,14 @@
     var sel = el('bLevel'), want = levels.map(function (l) { return l.id + ':' + (l.name || '(unnamed)'); }).join('|');
     if (sel.dataset.k !== want) { sel.textContent = ''; levels.forEach(function (l) { sel.appendChild(mk('option', { value: l.id }, '')).textContent = l.name || '(unnamed)'; }); sel.appendChild(mk('option', { value: 'add' }, '+ Add level')); sel.dataset.k = want; }
     sel.value = String(curLevel.id);
-    var b = curBg(); el('bScale').classList.toggle('hidden', !(b && !b.scaled));
     var st = el('status'), connected = st.className === 'ok';
     el('barLaser').textContent = connected ? 'Laser connected' + (el('lastReading').textContent ? ' · ' + el('lastReading').textContent.replace('Last laser reading: ', 'last ') : '') : (st.className === 'bad' ? st.textContent : 'Laser not connected');
     el('barLaser').className = st.className;
     el('bConnect').classList.toggle('hidden', connected || el('connect').disabled);
     el('bReset').classList.toggle('hidden', !device);
-    el('bDraw').classList.toggle('on', bgMode === 'trace'); el('eDraw').classList.toggle('on', bgMode === 'trace'); el('eMeasure').classList.toggle('on', bgMode === 'measure');
-    el('bRect').classList.toggle('on', rectMode); el('eRect').classList.toggle('on', rectMode); el('eNote').classList.toggle('on', noteMode); el('eSelect').classList.toggle('on', selMode);
-    el('bScale').classList.toggle('on', bgMode === 'scale'); el('menu-image').classList.toggle('on', openMenu === 'image' || bgMode === 'auto');
+    el('eDraw').classList.toggle('on', bgMode === 'trace'); el('eMeasure').classList.toggle('on', bgMode === 'measure');
+    el('eRect').classList.toggle('on', rectMode); el('eNote').classList.toggle('on', noteMode); el('eSelect').classList.toggle('on', selMode);
+    el('menu-image').classList.toggle('on', openMenu === 'image' || bgMode === 'auto');
     el('menu-levels').querySelector('span').textContent = curLevel.name || 'Level';
     var t = totalsOf(rooms), ns = curLevel.stairs.length;
     el('eSum').innerHTML = '<b>' + t.area.toFixed(1) + ' sq ft</b> · ' + formatFeetInches(t.perimeter) + ' perimeter<br><span>' + (curLevel.name || '') + ' · ' + t.count + (t.count === 1 ? ' room' : ' rooms') +
