@@ -106,6 +106,7 @@
   .viewbar button.on, #bgTools button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
   .viewbar button, #underlay button { padding: 7px 12px; font-size: 14px; }
   #underlay input[type=text] { padding: 7px 10px; }
+  .swapList { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; } .swapList .swapAlt { text-align: left; font-size: 13px; padding: 6px 10px; }
   #importbar { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
   #importbar button { padding: 7px 12px; font-size: 14px; }
   #importbar #bgTools { display: contents; } #importbar #bgTools.hidden { display: none; }
@@ -4895,7 +4896,7 @@
     var sts = mk('select', { 'aria-label': 'Work step' });
     stageOrder.forEach(function (k) { var op = mk('option', { value: k }); op.textContent = STAGE_NAME[k]; sts.appendChild(op); });
     sts.value = lineStage(ln); sts.addEventListener('change', function () { ln.stage = sts.value; ch(); });
-    act.appendChild(mk('span', { 'class': 'caption' }, 'Step')); act.appendChild(sts);
+    act.appendChild(mk('span', { 'class': 'caption' }, 'Work type')); act.appendChild(sts);
     var sw = mk('button'); sw.textContent = swapLine === ln ? 'Cancel swap' : 'Swap';
     sw.addEventListener('click', function () {
       swapLine = swapLine === ln ? null : ln;
@@ -4907,6 +4908,19 @@
     if (ln.link) { var lk = mk('div', { 'class': 'caption' }); lk.textContent = ln.link === 'install' ? 'Follows the flooring and layout: ' + ((installFor(r) || {}).why || '') + '. Swapping it stops that.' : 'Added because the layout is ' + r.layout.type + '. Goes away if the layout changes.'; d.insertBefore(lk, act); }
     act.appendChild(sw); act.appendChild(rm);
     d.appendChild(act);
+    if (swapLine === ln) {                               // swap: other products of the same work type and unit, one tap each; the search below finds anything else
+      var st0 = lineStage(ln), alts = CAT.filter(function (q) { return q !== p && q.unit === p.unit && stageOf(q) === st0; })
+        .sort(function (a, b) { return String(a.pendingName || a.sku).localeCompare(String(b.pendingName || b.sku)); });
+      var box2 = mk('div', { 'class': 'swapList' });
+      box2.appendChild(mk('div', { 'class': 'caption' })).textContent = alts.length ? 'Swap ' + (p.pendingName || p.sku) + ' for (same work type, ' + unitShort(p.unit) + '; quantity and settings stay):' : 'No other ' + (STAGE_NAME[st0] || st0).toLowerCase() + ' products sold by ' + unitShort(p.unit) + '. Search below for one.';
+      alts.slice(0, 40).forEach(function (q) {
+        var b = mk('button', { 'class': 'swapAlt' }); b.textContent = (q.pendingName || q.sku) + ' · ' + money(q.sell) + '/' + unitShort(q.unit);
+        b.addEventListener('click', function () { addLine(r, q); });
+        box2.appendChild(b);
+      });
+      if (alts.length > 40) box2.appendChild(mk('div', { 'class': 'caption' })).textContent = (alts.length - 40) + ' more: search below.';
+      d.appendChild(box2);
+    }
     return d;
   }
   function addLine(r, p, opts) {
