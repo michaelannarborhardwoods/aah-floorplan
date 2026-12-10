@@ -5497,10 +5497,11 @@
   try { if (window.claude && window.claude.use) window.claude.use('downloads').then(function (n) { dlNs = n; }, function () {}); } catch (e) { /* not in the viewer */ }
   function saveFile(name, blob, done) {
     function plain() {
-      // Phones (Bluefy and other iPhone browsers): the share sheet, which has Save to Files.
+      // iPad and iPhone (Bluefy, Safari): the share sheet, which has Save to Files.
       try {
         var file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
-        if (navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
+        var ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);   // iPad and iPhone browsers can't download a file; computers (Chrome, Edge) get a normal download
+        if (ios && navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
           navigator.share({ files: [file], title: name }).then(function () { done && done(true); }, function (e) {
             if (e && e.name === 'AbortError') done && done(false, 'cancelled'); else link();
           });
