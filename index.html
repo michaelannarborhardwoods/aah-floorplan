@@ -3493,18 +3493,23 @@
     var q = Math.max(1, Math.ceil(Math.max(b.w, b.h) / 2400)), W = Math.floor(b.w / q), H = Math.floor(b.h / q);
     var c = document.createElement('canvas'); c.width = b.w; c.height = b.h;
     var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, b.w, b.h); x.drawImage(b.img, 0, 0, b.w, b.h);
-    var d = x.getImageData(0, 0, b.w, b.h).data, gray = new Uint8Array(W * H), hist = new Array(256).fill(0), col = new Uint8Array(W * H);
+    var d = x.getImageData(0, 0, b.w, b.h).data, gray = new Uint8Array(W * H), hist = new Array(256).fill(0), col = new Uint8Array(W * H), dcol = new Uint8Array(W * H), lite = new Uint8Array(W * H);
     for (var gy = 0; gy < H; gy++) for (var gx = 0; gx < W; gx++) {
       var m = 255;                                       // darkest grey pixel of the block, so thin lines survive shrinking; coloured pixels (floor fills, hatching, coloured notes) are never walls
       for (var yy = 0; yy < q; yy++) { var row = ((gy * q + yy) * b.w + gx * q) * 4; for (var xx = 0; xx < q; xx++) { var k = row + xx * 4, r0 = d[k], g0 = d[k + 1], b0 = d[k + 2], v = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
-        if (Math.max(r0, g0, b0) - Math.min(r0, g0, b0) > 60) { col[gy * W + gx] = 1; continue; }
+        var hi0 = Math.max(r0, g0, b0), sat0 = hi0 - Math.min(r0, g0, b0);
+        if (sat0 > 60) { col[gy * W + gx] = 1; continue; }
+        if (hi0 >= 24 && sat0 > 0.45 * hi0) { col[gy * W + gx] = 1; dcol[gy * W + gx] = 1; continue; }   // a dark tinted pixel: hatching, or a wall line drawn over it
+        if (sat0 < 25 && v >= 170) lite[gy * W + gx] = 1;
         if (v < m) m = v; } }
       gray[gy * W + gx] = m;
     }
     // A flooring hatch (Measure Square draws planks as coloured lines with mid-grey seams) fills a room with long lines that would
     // read as walls. Near coloured hatching, only near-black lines count: wall outlines stay, plank seams go.
     var hk = Math.max(3, Math.round(6 / q)), near = col.some(function (v) { return v; }) ? slide(col, W, H, -hk, hk, false, 0) : null;
-    for (var gi = 0; gi < W * H; gi++) { if (near && near[gi] && gray[gi] >= 100) gray[gi] = 255; hist[gray[gi]]++; }
+    // A dark tinted pixel right beside a light grey one is the inside line of a wall (the wall's grey fill on one side, the hatch on the other): keep it as a wall.
+    var byLite = near ? dilateK(lite, W, H, 5) : null;
+    for (var gi = 0; gi < W * H; gi++) { if (near && near[gi] && gray[gi] >= 60) gray[gi] = 255; if (byLite && dcol[gi] && byLite[gi]) gray[gi] = 0; hist[gray[gi]]++; }
     var tot = W * H, sumAll = 0; for (var i = 0; i < 256; i++) sumAll += i * hist[i];
     var wB = 0, sumB = 0, best = 0, thr = 100;           // Otsu: the dark/light split of this picture
     for (var t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; var wF = tot - wB; if (!wF) break; sumB += t * hist[t]; var mB = sumB / wB, mF = (sumAll - sumB) / wF, bt = wB * wF * (mB - mF) * (mB - mF); if (bt > best) { best = bt; thr = t; } }
@@ -3875,7 +3880,7 @@
         function find(i) { while (g[i] !== i) { g[i] = g[g[i]]; i = g[i]; } return i; }
         for (var i = 0; i < its.length; i++) for (var j = i + 1; j < its.length; j++) {
           var A = its[i], B = its[j], hh = Math.max(A.h, B.h);
-          if (Math.abs(A.cy - B.cy) <= 1.6 * hh && Math.abs(A.cx - B.cx) <= (A.w + B.w) / 2 * 0.75 + 0.6 * hh) g[find(i)] = find(j);
+          if (Math.abs(A.cy - B.cy) <= 1.6 * hh && Math.abs(A.cx - B.cx) <= (A.w + B.w) / 2 + 0.6 * hh) g[find(i)] = find(j);   // words of one name sit a space apart
         }
         var groups = {}; its.forEach(function (it, i) { (groups[find(i)] = groups[find(i)] || []).push(it); });
         var out = [];
