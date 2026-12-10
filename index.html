@@ -5284,7 +5284,7 @@
     M.sum = [];
     Q.lines.forEach(function (l) {
       var key = l.box_rounding ? '#floor' : (l.level + '\u0001' + l.room);
-      if (!cur || cur.key !== key) { cur = { key: key, level: l.box_rounding ? '' : l.level, room: l.box_rounding ? 'Flooring order' : l.room, lines: [] }; groups.push(cur); }
+      if (!cur || cur.key !== key) { cur = { key: key, level: l.box_rounding ? '' : l.level, room: l.box_rounding ? 'Waste allocation' : l.room, lines: [] }; groups.push(cur); }
       cur.lines.push(l);
     });
     var lv = {}; groups.forEach(function (g) { if (g.level) lv[g.level] = 1; });
@@ -5307,7 +5307,7 @@
         if (l.waste_pct !== undefined && !l.box_rounding) desc = (desc ? desc + '. ' : '') + (+l.net_sqft).toFixed(1) + ' sq ft net + ' + l.waste_pct + ' pct waste';
         M.rows.push({ t: 'item', item: l.sku + (l.part ? ' (' + l.part + ')' : ''), desc: desc, qty: l.unit === 'EA' || l.unit === 'HR' ? String(+qty.toFixed(2)) : qty.toFixed(2), unit: l.unit || '', price: money(r2(l.price)), amount: money(amt), color: gc });
       });
-      M.rows.push({ t: 'sub', amount: money(r2(sub)), color: gc, label: isFl ? 'Flooring order total' : (g.room || 'Room') + ' total', split: isFl ? 'Round-up to whole boxes' : 'Material ' + money(r2(gm)) + '  \u00b7  Labor ' + money(r2(gl)) });
+      M.rows.push({ t: 'sub', amount: money(r2(sub)), color: gc, label: isFl ? 'Waste allocation total' : (g.room || 'Room') + ' total', split: isFl ? 'Round-up to whole boxes' : 'Material ' + money(r2(gm)) + '  \u00b7  Labor ' + money(r2(gl)) });
       if (isFl) M.round = r2(sub); else M.sum.push({ name: g.room || 'Room', level: g.level, area: areaOf[g.key] ? areaOf[g.key].toFixed(1) : '', mat: r2(gm), lab: r2(gl), tot: r2(sub), color: gc });
     });
     mat = r2(mat); lab = r2(lab); grand = r2(grand); var tax = r2(taxBase * taxPct / 100);
@@ -5391,7 +5391,7 @@
         y -= 24;
       });
       function plain(label, a, b, c) { var bl = y - 12.5; txt(X.name, bl, label, false, 9); if (a) txtR(X.mat, bl, a, false, 9); if (b) txtR(X.lab, bl, b, false, 9); txtR(X.tot, bl, c, false, 9); line(L, y - 18, R, y - 18, 0.5, 0.85); y -= 18; }
-      if (M.round > 0.005) plain('Flooring round-up to whole boxes', money(M.round), '', money(M.round));
+      if (M.round > 0.005) plain('Waste allocation', money(M.round), '', money(M.round));
       if (M.disc && M.disc.amt > 0) plain(M.disc.label, '', '-' + money(M.disc.amt), '-' + money(M.disc.amt));
       var bl = y - 15, sub = M.mat + M.lab - (M.disc ? M.disc.amt : 0);
       txt(X.name, bl, 'Total before tax', true, 10.5); txtR(X.mat, bl, money(M.mat), true, 10.5); txtR(X.lab, bl, money(Math.round((M.lab - (M.disc ? M.disc.amt : 0)) * 100) / 100), true, 10.5); txtR(X.tot, bl, money(Math.round(sub * 100) / 100), true, 10.5);
@@ -5559,7 +5559,7 @@
       if (multiL && !L.job) sr([L.name, '', '', '', ''], 'qRoom');
       rs.forEach(function (R) { var lo = roomLo(L, R), hi = lo + (R.hourHi - R.hourLo), sp = roomSplit(L, R); sr([R.name, R.area ? R.area.toFixed(1) : '', money(sp.mat), labTxt(sp, R), rng(lo, hi)], 'qTot', R); });
     });
-    if (D.round > 0.005) sr(['Flooring round-up to whole boxes', '', money(D.round), '', money(D.round)]);
+    if (D.round > 0.005) sr(['Waste allocation', '', money(D.round), '', money(D.round)]);
     if (DSC.amt > 0) sr([DSC.label, '', '', '\u2212' + money(DSC.amt), '\u2212' + money(DSC.amt)]);
     sr(['Total before tax', '', money(D.mat), money(D.lab + D.hour - DSC.amt) + (Q.hourHi - Q.hourLo > 0.005 ? ' to ' + money(D.lab + D.hour - DSC.amt + Q.hourHi - Q.hourLo) : ''), rng(grandLo, grandHi)], 'qTot qGrand');
     if (Q.lines.length) host.appendChild(sumT);
@@ -5585,7 +5585,7 @@
     });
     var fk = Object.keys(Q.floors);
     if (fk.length) {
-      tr(['Flooring order (rooms above include waste; this adds the round-up to whole boxes)', '', '', ''], 'qLevel');
+      tr(['Waste allocation (rooms above include their waste; this adds the round-up to whole boxes)', '', '', ''], 'qLevel');
       fk.forEach(function (k) {
         var F = Q.floors[k], p = F.p;
         tr([(p.pendingName || p.sku), F.net.toFixed(1) + ' sq ft net, ' + F.withWaste.toFixed(1) + ' with waste, ' + F.billed.toFixed(1) + ' ordered (' + money(F.amount) + ')', money(p.sell),
