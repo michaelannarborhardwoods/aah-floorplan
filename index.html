@@ -311,6 +311,11 @@
   #inspector > * { flex-shrink: 0; }                     /* sections keep their full height; the panel scrolls instead of squeezing the product list */
   .prodAdd { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; padding: 10px; border-radius: 8px; background: color-mix(in srgb, var(--muted) 8%, transparent); }
   .prodAdd .addHead { font-weight: 700; font-size: 13px; }
+  .jobList { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+  .jobRow { background: color-mix(in srgb, var(--rc) 14%, transparent); border-left: 3px solid var(--rc); border-radius: 6px; padding: 4px 6px; }
+  .jobRow .pName { font-size: 13px; font-weight: 600; }
+  .jobCtl { display: flex; align-items: center; gap: 6px; } .jobCtl .pAmt2 { margin-left: auto; }
+  .jobResults { display: flex; flex-direction: column; gap: 3px; max-height: 300px; overflow: auto; }
   #inspector .sh { font-weight: 700; font-size: 14px; }
   #inspector button { padding: 7px 11px; font-size: 14px; }
   #inspector button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
@@ -863,7 +868,9 @@
     var i = levels.indexOf(lv); levels.splice(i, 1);
     loadLevel(levels[Math.max(0, i - 1)]); render();
   }
+  var jobItems = [];                                     // whole-job items that belong to no room: delivery, dumpster, dump runs (count items)
   function startFresh() {
+    jobItems = [];
     idCounter = 1; levelCounter = 1; stairCounter = 1; levels = []; curLevel = null; rooms = [];
     var lv = newLevel('Main floor'); levels.push(lv); loadLevel(lv);
   }
@@ -1121,7 +1128,7 @@
     }
     var cand = null;
     rooms.forEach(function (rr) { if (!rr.closed || !editable(rr)) return; var ne0 = nearestEdge(rr, s); if (ne0 && ne0.px <= 18 && (!cand || ne0.px < cand.ne.px - 0.5 || (rr.id === selectedId && ne0.px <= cand.ne.px + 0.5))) cand = { r: rr, ne: ne0 }; });
-    if (!cand) { bgNote = { text: 'Tap on a wall to place it, tap a door or opening to remove it, or tap the button again to stop.', bad: true }; renderUnderlay(); return true; }
+    if (!cand) { openMode = null; el('plan').style.cursor = 'default'; bgNote = { text: 'Stopped adding doors and openings. Tap + Door or + Opening to add more.' }; renderUnderlay(); render(); return false; }   // a tap away from any wall ends placing, so the plan works normally again
     var r = cand.r, ne = cand.ne;
     var w = Math.min(openMode.w, ne.len), d = Math.max(w / 2, Math.min(ne.t * ne.len, ne.len - w / 2));
     if (!r.openings) r.openings = [];
@@ -2820,7 +2827,7 @@
     if (bgDown) { var bd = bgDown; bgDown = null; if (!bd.moved) addBgPoint(bgMode === 'trace' ? tracePos(bd.s0) : (bgMode === 'auto' && autoTool === 'divide' ? autoPos(bd.s0) : toPlan(bd.s0))); return; }
     if (marquee) {                                       // select the rooms the box covers (their middle or any corner inside it)
       var M = marquee; marquee = null;
-      if (Math.hypot(M.s1.x - M.s0.x, M.s1.y - M.s0.y) < 4) { if (!M.base.length) { selectedId = null; selSet = []; selCorner = null; selWall = null; } render(); return; }
+      if (Math.hypot(M.s1.x - M.s0.x, M.s1.y - M.s0.y) < 4) { var wasNone = !selectedId && !selSet.length; if (!M.base.length) { selectedId = null; selSet = []; selCorner = null; selWall = null; } render(); if (wasNone && !M.base.length && appMode === 'edit') showMenu('job'); return; }   // a tap outside every room, with nothing selected, opens the whole-job items
       var bx0 = Math.min(M.s0.x, M.s1.x), bx1 = Math.max(M.s0.x, M.s1.x), by0 = Math.min(M.s0.y, M.s1.y), by1 = Math.max(M.s0.y, M.s1.y);
       function inBox(q) { var t = toScreen(q); return t.x >= bx0 && t.x <= bx1 && t.y >= by0 && t.y <= by1; }
       var got = M.base.slice();
@@ -3026,6 +3033,7 @@
         };
       }),
       estimate: estInfo(),                                // customer and estimate details, kept with the plan
+      job_items: jobItems.map(function (j) { return { sku: j.sku, qty: j.qty }; }),
       report: planData()
     };
   }
@@ -3114,6 +3122,7 @@
     });
     // everything checked: swap it in
     setEstInfo(obj.estimate);
+    jobItems = (Array.isArray(obj.job_items) ? obj.job_items : []).filter(function (j) { return j && typeof j.sku === 'string' && fin(j.qty); }).slice(0, 200).map(function (j) { return { sku: j.sku.slice(0, 200), qty: Math.max(0, j.qty) }; });
     levels = newLevels; zoom = { k: 1, dx: 0, dy: 0 }; levels.forEach(function (lv) { if (lv.bg) loadBgImage(lv.bg); }); idCounter = newId; levelCounter = lvId; stairCounter = 1;
     levels.forEach(function (lv) { lv.stairs.forEach(function (st) { st.id = stairCounter++; }); });
     levels.forEach(function (lv) {
@@ -4310,6 +4319,14 @@
       });
       Q.levels.push(L);
     });
+    var jobLines = jobItems.map(function (j) { var p = CATMAP[j.sku]; return p ? { ln: { sku: j.sku, qty: j.qty, manual: true, part: 'room', stage: null, job: true }, c: { p: p, qty: j.qty, net: j.qty, waste: 0, hourly: false, lo: 0, hi: 0, amount: j.qty * p.sell, amountHi: j.qty * p.sell, warn: [] } } : null; }).filter(Boolean);
+    if (jobLines.length) {                               // whole-job items: their own heading, listed after the rooms
+      var JR = { name: 'Whole job', color: '#8a8a84', lines: jobLines, total: 0, floor: 0, hourLo: 0, hourHi: 0, area: 0, warns: [] };
+      jobLines.forEach(function (x) { var p = x.c.p; if (p.category === 'labor') Q.lab += x.c.amount; else Q.mat += x.c.amount; Q.cost += x.c.qty * (p.cost || 0); JR.total += x.c.amount;
+        Q.lines.push({ level: '', room: 'Whole job', stairs: '', step: STAGE_NAME[stageOf(p)], sku: p.pendingName || p.sku, description: p.desc || '', quantity: +x.c.qty.toFixed(2), unit: p.unit, price: p.sell, amount: +x.c.amount.toFixed(2), cat: p.category || 'material' }); });
+      jobItems.forEach(function (j) { if (!CATMAP[j.sku]) JR.warns.push({ t: j.sku + ': not in the loaded catalog.' }); });
+      Q.levels.push({ name: '', rooms: [JR], total: JR.total, job: true });
+    }
     Object.keys(Q.floors).forEach(function (k) {
       var F = Q.floors[k], p = F.p;
       F.boxes = p.upb ? Math.ceil(F.withWaste / p.upb - 1e-9) : null; F.extraBox = p.upb && p.finish === 'Prefinished' ? 1 : 0;
@@ -4843,7 +4860,7 @@
       line.appendChild(nm); line.appendChild(q); line.appendChild(a);
       line.addEventListener('click', function () { if (prodOpen[id]) delete prodOpen[id]; else prodOpen[id] = 1; prodSig = ''; renderProducts(r); });
       row.appendChild(line);
-      if (open && p) row.appendChild(lineDetail(r, ln, i, c));
+      if (open && p) { try { row.appendChild(lineDetail(r, ln, i, c)); } catch (err) { row.appendChild(mk('div', { 'class': 'pWarn' })).textContent = 'Could not open this line\'s settings.'; } }   // a fault in one line never hides the room's list
       if (open && !p) { var dd = mk('div', { 'class': 'pDet' }); var rm = mk('button'); rm.textContent = 'Remove'; rm.addEventListener('click', function () { r.products.splice(i, 1); prodSig = ''; render(); notifyChange(); }); dd.appendChild(rm); row.appendChild(dd); }
       box.appendChild(row);
       if (p) { tot += c.amount; groupTot += c.amount; }
@@ -4913,9 +4930,9 @@
     });
     var rm = mk('button', { 'class': 'danger' }); rm.textContent = 'Remove';
     rm.addEventListener('click', function () { if (swapLine === ln) swapLine = null; if (ln.link === 'install') r.noAutoInstall = true; if (ln.link === 'pattern') r.noAutoPattern = true; r.products.splice(i, 1); ch(); });
-    if (ln.link) { var lk = mk('div', { 'class': 'caption' }); lk.textContent = ln.link === 'install' ? 'Follows the flooring and layout: ' + ((installFor(r) || {}).why || '') + '. Swapping it stops that.' : 'Added because the layout is ' + r.layout.type + '. Goes away if the layout changes.'; d.insertBefore(lk, act); }
     act.appendChild(sw); act.appendChild(rm);
     d.appendChild(act);
+    if (ln.link) { var lk = mk('div', { 'class': 'caption' }); lk.textContent = ln.link === 'install' ? 'Follows the flooring and layout: ' + ((installFor(r) || {}).why || '') + '. Swapping it stops that.' : 'Added because the layout is ' + r.layout.type + '. Goes away if the layout changes.'; d.insertBefore(lk, act); }
     if (swapLine === ln) {                               // swap: other products of the same work type and unit, one tap each; the search below finds anything else
       var st0 = lineStage(ln), alts = CAT.filter(function (q) { return q !== p && q.unit === p.unit && stageOf(q) === st0; })
         .sort(function (a, b) { return String(a.pendingName || a.sku).localeCompare(String(b.pendingName || b.sku)); });
@@ -5414,11 +5431,11 @@
     var DSC = laborDiscount(Math.round(D.lab * 100) / 100), grandLo = D.mat + D.lab + D.hour - DSC.amt, grandHi = grandLo + (Q.hourHi - Q.hourLo);
     var sumT = mk('table', { 'class': 'qTable qSum' }), sb = mk('tbody'); sumT.appendChild(sb);   // room-by-room totals
     function sr(cells, cls, R, th) { var row = mk('tr', { 'class': cls || '' }); cells.forEach(function (c) { var td = mk(th ? 'th' : 'td'); td.textContent = c; row.appendChild(td); }); sb.appendChild(tint(row, R)); return row; }
-    var multiL = Q.levels.filter(function (L) { return L.rooms.some(function (R) { return R.lines.length; }); }).length > 1;
+    var multiL = Q.levels.filter(function (L) { return !L.job && L.rooms.some(function (R) { return R.lines.length; }); }).length > 1;
     sr(['Room by room', '', '', '', ''], 'qLevel'); sr(['Room', 'Sq ft', 'Material', 'Labor', 'Room total'], '', null, true);
     Q.levels.forEach(function (L) {
       var rs = L.rooms.filter(function (R) { return R.lines.length; }); if (!rs.length) return;
-      if (multiL) sr([L.name, '', '', '', ''], 'qRoom');
+      if (multiL && !L.job) sr([L.name, '', '', '', ''], 'qRoom');
       rs.forEach(function (R) { var lo = roomLo(L, R), hi = lo + (R.hourHi - R.hourLo), sp = roomSplit(L, R); sr([R.name, R.area ? R.area.toFixed(1) : '', money(sp.mat), labTxt(sp, R), rng(lo, hi)], 'qTot', R); });
     });
     if (D.round > 0.005) sr(['Flooring round-up to whole boxes', '', money(D.round), '', money(D.round)]);
@@ -5429,7 +5446,7 @@
     function tr(cells, cls, R) { var row = mk('tr', { 'class': cls || '' }); cells.forEach(function (c, i) { var td = mk(i === 0 && cls === 'qHead' ? 'th' : 'td'); td.textContent = c; row.appendChild(td); }); tb.appendChild(tint(row, R)); return row; }
     Q.levels.forEach(function (L) {
       if (!L.rooms.some(function (R) { return R.lines.length; })) return;
-      tr([L.name, '', '', ''], 'qLevel');
+      if (!L.job) tr([L.name, '', '', ''], 'qLevel');
       L.rooms.forEach(function (R) {
         if (!R.lines.length) return;
         var hd = tr([R.name, R.area ? R.area.toFixed(1) + ' sq ft' : '', '', ''], 'qRoom', R);
@@ -5465,8 +5482,9 @@
     if (ws.length) { var wl = mk('div', { 'class': 'qWarn' }); wl.appendChild(mk('b', {}, 'Check before sending')); ws.forEach(function (w) { wl.appendChild(mk('div', {}, '')).textContent = '• ' + w; }); host.appendChild(wl); }
     host.appendChild(mk('div', { 'class': 'caption' }, 'Tax is not included (the rate is a Hardwood Hub setting). Minimum charges are not applied automatically yet.'));
   }
-  var MENUS = [{ k: 'file', t: 'File' }, { k: 'image', t: 'Image' }, { k: 'stairs', t: 'Stairs' }, { k: 'levels', t: 'Level' }, { k: 'view', t: 'Rooms' }, { k: 'quote', t: 'Quote' }, { k: 'templates', t: 'Templates' }];
+  var MENUS = [{ k: 'file', t: 'File' }, { k: 'image', t: 'Image' }, { k: 'stairs', t: 'Stairs' }, { k: 'levels', t: 'Level' }, { k: 'view', t: 'Rooms' }, { k: 'quote', t: 'Quote' }, { k: 'templates', t: 'Templates' }, { k: 'job', t: 'Whole job' }];
   var ICONS = {
+    job: '<path d="M3 7h18v13H3z"/><path d="M8 7V4h8v3"/><path d="M12 11v5M9.5 13.5h5"/>',
     back: '<path d="M15 5l-7 7 7 7"/>', file: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/>',
     image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/>',
     draw: '<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>', rect: '<rect x="4" y="6" width="16" height="12" rx="1"/><path d="M4 6l-1-1M20 18l1 1"/>', measure: '<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>',
@@ -5491,7 +5509,7 @@
       '<span class="grp">' + tb('eDraw', 'draw', 'Draw') + tb('eRect', 'rect', 'Rectangle') + tb('eMeasure', 'measure', 'Measure') + tb('menu-stairs', 'stairs', 'Stairs') + tb('eNote', 'note', 'Note') + '</span>' +
       '<span class="grp">' + tb('eSelect', 'select', 'Select') + tb('eSelAll', 'selall', 'All rooms') + '</span>' +
       '<span class="grp">' + tb('menu-levels', 'level', 'Level') + tb('menu-view', 'rooms', 'Rooms') + '</span>' +
-      '<span class="grp">' + tb('menu-quote', 'quote', 'Quote') + tb('menu-templates', 'tpl', 'Templates') + '</span>' +
+      '<span class="grp">' + tb('menu-job', 'job', 'Whole job') + tb('menu-quote', 'quote', 'Quote') + tb('menu-templates', 'tpl', 'Templates') + '</span>' +
       '<span class="sum" id="eSum"></span>');
     bar.appendChild(bb); bar.appendChild(eb); app.appendChild(bar);
     var body = mk('div', { id: 'appBody' }), side = mk('aside', { id: 'buildSide' }), stage = mk('div', { id: 'stage' });
@@ -5536,6 +5554,7 @@
     put('quote', [qh, qp, mk('div', { id: 'quoteBody' })]);
     el('panel-quote').classList.add('wide');
     put('templates', [mk('div', { id: 'tplBody' })]); el('panel-templates').classList.add('wide');
+    put('job', [mk('div', { id: 'jobBody' })]);
     // the room panel (edit plan)
     var ins = mk('aside', { id: 'inspector', 'class': 'hidden' },
       '<div class="insHead"><input id="iName" type="text" autocomplete="off" aria-label="Room name"><button id="iClose" aria-label="Close room panel">&times;</button></div>' +
@@ -5705,8 +5724,44 @@
     ci.style.color = '';
     ci.textContent = CAT.length ? 'Catalog: ' + CAT.length + ' products' + (CATINFO && CATINFO.name ? ' from ' + CATINFO.name : '') + ', kept in this browser only.' + (extra || '') : 'No product catalog loaded on this device.';
   }
+  function renderJob() {                                 // whole-job items: count items for the job that belong to no room
+    var host = el('jobBody'); if (!host) return; host.textContent = '';
+    host.appendChild(mk('div', { 'class': 'caption' })).textContent = 'For things that belong to the whole job, not a room: delivery, dumpster, dump runs, fees. They print under their own heading after the rooms.';
+    var list = mk('div', { id: 'prodList', 'class': 'jobList' }); list.style.setProperty('--rc', '#8a8a84');
+    var tot = 0;
+    jobItems.forEach(function (j, i) {
+      var p = CATMAP[j.sku], row = mk('div', { 'class': 'prodRow jobRow' });
+      var nm = mk('span', { 'class': 'pName' }); nm.textContent = p ? (p.pendingName || p.sku) : j.sku + ' (not in the catalog)';
+      var q = mk('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Quantity', style: 'width:56px' }); q.value = +(+j.qty).toFixed(2);
+      q.addEventListener('change', function () { j.qty = Math.max(0, parseFloat(q.value) || 0); renderJob(); notifyChange(); });
+      var am = mk('span', { 'class': 'pAmt2' }); am.textContent = p ? money(j.qty * p.sell) : '?';
+      var rm = mk('button', { 'class': 'danger', 'aria-label': 'Remove ' + j.sku }); rm.textContent = 'Remove';
+      rm.addEventListener('click', function () { jobItems.splice(i, 1); renderJob(); notifyChange(); });
+      var ln = mk('div', { 'class': 'pCtl jobCtl' }); ln.appendChild(q); ln.appendChild(mk('span', { 'class': 'caption' }, p ? unitShort(p.unit) : '')); ln.appendChild(am); ln.appendChild(rm);
+      row.appendChild(nm); row.appendChild(ln); list.appendChild(row); if (p) tot += j.qty * p.sell;
+    });
+    if (!jobItems.length) list.appendChild(mk('div', { 'class': 'caption' }, 'Nothing for the whole job yet.'));
+    else list.appendChild(mk('div', { 'class': 'caption' }, '<b>Whole job ' + money(tot) + '</b>'));
+    list.id = ''; host.appendChild(list);
+    var add = mk('div', { 'class': 'prodAdd' }); add.appendChild(mk('div', { 'class': 'addHead' }, 'Add to the whole job'));
+    var srch = mk('input', { type: 'text', autocomplete: 'off', placeholder: 'Search count items, like dumpster', 'aria-label': 'Search count items' }), res = mk('div', { 'class': 'jobResults' });
+    add.appendChild(srch); add.appendChild(res); host.appendChild(add);
+    function show() {
+      res.textContent = ''; if (!CAT.length) { res.appendChild(mk('div', { 'class': 'caption' }, 'Load the product catalog first (File menu).')); return; }
+      var t = srch.value.trim().toLowerCase(), pool = CAT.filter(function (p) { return p.unit === 'EA' && !p.hourly; });
+      var hits = t ? prodSearchHits(t, function (p) { return p.unit === 'EA' && !p.hourly; }) : pool.filter(function (p) { return ['fees', 'cleanup', 'other'].indexOf(stageOf(p)) >= 0; });
+      hits.slice(0, 25).forEach(function (p) {
+        var b = mk('button', { 'class': 'pHit' }); b.innerHTML = '<span></span><span class="caption"></span>';
+        b.firstChild.textContent = p.pendingName || p.sku; b.lastChild.textContent = money(p.sell) + '/ea · ' + (STAGE_NAME[stageOf(p)] || '');
+        b.addEventListener('click', function () { var ex = jobItems.filter(function (j) { return j.sku === p.sku; })[0]; if (ex) ex.qty += 1; else jobItems.push({ sku: p.sku, qty: 1 }); renderJob(); notifyChange(); });
+        res.appendChild(b);
+      });
+      if (!hits.length) res.appendChild(mk('div', { 'class': 'caption' }, t ? 'No count item matches that.' : ''));
+    }
+    srch.addEventListener('input', show); show();
+  }
   function showMenu(k) {
-    openMenu = k; if (k === 'quote') renderQuote(); if (k === 'templates') renderTemplates();
+    openMenu = k; if (k === 'quote') renderQuote(); if (k === 'templates') renderTemplates(); if (k === 'job') renderJob();
     MENUS.forEach(function (m) { el('panel-' + m.k).classList.toggle('hidden', m.k !== k); el('menu-' + m.k).classList.toggle('on', m.k === k); });
   }
   function setMode(m) {
@@ -6118,6 +6173,7 @@
     if (e.key === 'Escape' && pdfOpen()) { if (pdfStep === 2 && s2 && s2.mode) { s2.mode = null; s2.pts = []; s2Refresh(); } else closePdfModal(); return; }
     if (e.key === 'Escape' && bgMode === 'auto' && (bgPts.length || autoTool !== 'rooms')) { bgPts = []; bgHover = null; autoTool = 'rooms'; render(); return; }
     if (e.key === 'Escape' && bgMode) { setBgMode(null); render(); return; }
+    if (e.key === 'Escape' && (openMode || transMode || ventMode || noteMode || selMode)) { openMode = null; transMode = false; ventMode = false; noteMode = false; selMode = false; el('plan').style.cursor = 'default'; bgNote = null; renderUnderlay(); render(); renderShell(); return; }
     if (e.key === 'Escape' && bgNote) { bgNote = null; renderUnderlay(); }
     else if (e.key === 'Escape' && rectMode) { setRectMode(false); renderShell(); }
     else if (e.key === 'Escape' && selSet.length > 1) { selSet = []; render(); }
