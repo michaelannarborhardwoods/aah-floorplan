@@ -784,8 +784,8 @@
   var activeId = null;       // the room being drawn
   var selectedId = null;     // the room highlighted for dragging / renaming
   var idCounter = 1;
-  var selectedDir = null;    // direction chosen for the active room's next wall
-  var autoPicked = false;    // true when selectedDir is the automatic 90-degree right turn
+  var selectedDir = 2;       // direction chosen for the active room's next wall (East to start)
+  var autoPicked = true;     // true when selectedDir is the automatic 90-degree right turn
   var pending = null;        // a reading that arrived before a direction was chosen (feet)
   var device = null;
   var selCut = null;         // { roomId, idx }: the cutout being edited
@@ -837,7 +837,7 @@
   }
   function loadLevel(lv) {
     curLevel = lv;
-    if (!lv.rooms) { rooms = []; var r = makeRoom(); rooms.push(r); activeId = r.id; selectedId = null; selectedDir = null; autoPicked = false; }
+    if (!lv.rooms) { rooms = []; var r = makeRoom(); rooms.push(r); activeId = r.id; selectedId = null; selectedDir = 2; autoPicked = true; }
     else { rooms = lv.rooms; activeId = lv.activeId; selectedId = lv.selectedId; selectedDir = lv.selectedDir; autoPicked = lv.autoPicked; }
     pending = null; selDot = null; selCorner = null; selWall = null; selCut = null; cutMode = false; selStair = null; dotsMode = false; drag = null; edit = null; snapTarget = null; guides = [];
     bgMode = null; bgPts = []; bgHover = null; bgDown = null; panning = null; measureFt = null; bgNote = null; autoSt = null; autoCands = []; autoTool = 'rooms'; autoBuildPt = null;
@@ -1604,7 +1604,8 @@
   }
 
   // ---------- drawing actions ----------
-  function resetDrawing() { selectedDir = null; autoPicked = false; pending = null; }
+  var FIRST_DIR = 2;                                     // every room starts East: from its top-left corner, then the walls turn right (clockwise)
+  function resetDrawing() { selectedDir = FIRST_DIR; autoPicked = true; pending = null; }
 
   var needStart = false;                                 // after Close room: the next room waits until a start point is chosen
   function startBlocked() { var r = active(); return needStart && r && r.walls.length === 0 && !r.attached && visibleRooms().length > 0; }
