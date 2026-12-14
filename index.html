@@ -311,6 +311,9 @@
   #inspector > * { flex-shrink: 0; }                     /* sections keep their full height; the panel scrolls instead of squeezing the product list */
   .prodAdd { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; padding: 10px; border-radius: 8px; background: color-mix(in srgb, var(--muted) 8%, transparent); }
   .prodAdd .addHead { font-weight: 700; font-size: 13px; }
+  #tplBox { display: flex; flex-direction: column; gap: 6px; } #tplBox.hidden { display: none; }
+  #tplPick { display: flex; flex-wrap: wrap; gap: 4px; } #tplPick button { font-size: 12px; padding: 3px 8px; }
+  #iProd #prodList { margin-top: 8px; }
   .jobBlock { margin: 0 0 6px; }
   .roomBlock { border-left: 4px solid var(--rc); border-radius: 8px; padding: 6px 6px 8px 8px; margin-top: 8px; background: color-mix(in srgb, var(--rc) 6%, transparent); display: flex; flex-direction: column; gap: 2px; }
   .roomHead { display: flex; align-items: baseline; gap: 8px; font-weight: 700; font-size: 14px; padding: 2px 0 4px; }
@@ -4965,7 +4968,7 @@
     var rhd = mk('div', { 'class': 'roomHead' }, '<span class="rDot"></span><span class="rName"></span><span class="rArea"></span><span class="rTot"></span>');
     rhd.querySelector('.rName').textContent = r.name; rhd.querySelector('.rArea').textContent = measuresOf(r).area.toFixed(1) + ' sq ft'; rblk.appendChild(rhd); box.appendChild(rblk);
     var tot = roomLines(r, rblk); rhd.querySelector('.rTot').textContent = money(tot); el('addHead').textContent = 'Add to this room';
-    if (!(r.products || []).length) box.appendChild(mk('div', { 'class': 'caption' }, CAT.length ? 'No products yet. Add them below.' : 'Load the product catalog first: File → Load product catalog.'));
+    if (!(r.products || []).length) box.appendChild(mk('div', { 'class': 'caption' }, CAT.length ? 'No products yet. Search or pick a template above.' : 'Load the product catalog first: File → Load product catalog.'));
     else box.appendChild(mk('div', { 'class': 'caption' }, '<b>Room total ' + money(tot) + '</b> · hourly allowances at the hours included, flooring before box rounding. Tap a product to change its amount, swap it or remove it.'));
     var wb = el('prodWarn'); wb.textContent = '';
     roomWarnings(r).forEach(function (w) {
@@ -5024,7 +5027,7 @@
     var sw = mk('button'); sw.textContent = swapLine === ln ? 'Cancel swap' : 'Swap';
     sw.addEventListener('click', function () {
       swapLine = swapLine === ln ? null : ln;
-      if (swapLine) { var k = isFlooring(p) ? 'Flooring' : p.hourly ? 'Hourly' : p.unit === 'LF' ? 'Trim / lin ft' : p.unit === 'EA' ? 'Count' : p.unit === 'SF' ? 'Labor sq ft' : 'All'; prodFilter = k; el('prodSearch').value = ''; prodBrowse = false; }
+      if (swapLine) { var k = isFlooring(p) ? 'Flooring' : p.hourly ? 'Hourly' : p.unit === 'LF' ? 'Trim / lin ft' : p.unit === 'EA' ? 'Count' : p.unit === 'SF' ? 'Labor sq ft' : 'All'; prodFilter = k; el('prodSearch').value = ''; prodBrowse = true; } else prodBrowse = false;
       prodSig = ''; renderProducts(r);
     });
     var rm = mk('button', { 'class': 'danger' }); rm.textContent = 'Remove';
@@ -5237,17 +5240,29 @@
     bx.appendChild(lab); bx.appendChild(row); bx.appendChild(hint); after.parentNode.insertBefore(bx, after); upd();
     setTimeout(function () { lo.focus(); }, 0);
   }
-  var prodBrowse = false;                                // the catalog list shows while typing a search or after tapping a tab, not all the time
+  var prodBrowse = false, tplOpen = false;              // the catalog list shows while typing a search (or same-kind products during a swap); the Templates box opens the template list
   function renderProdSearch(r) {
     var chips = el('prodChips'); chips.textContent = '';
-    Object.keys(PROD_FILTERS).forEach(function (k) { var b = mk('button', { 'class': prodBrowse && k === prodFilter ? 'on' : '' }); b.textContent = k; b.addEventListener('click', function () { if (prodBrowse && prodFilter === k) prodBrowse = false; else { prodFilter = k; prodBrowse = true; } renderProdSearch(r); }); chips.appendChild(b); });
+    var tb = mk('button', { 'class': tplOpen ? 'on' : '' }); tb.textContent = 'Templates';
+    tb.addEventListener('click', function () { tplOpen = !tplOpen; renderProdSearch(r); if (tplOpen && window.innerWidth > 760) el('scopeText').focus(); });
+    chips.appendChild(tb);
+    el('tplBox').classList.toggle('hidden', !tplOpen);
+    var pk = el('tplPick'); pk.textContent = '';
+    if (tplOpen) {
+      if (!TPL.templates.length) pk.appendChild(mk('div', { 'class': 'caption' }, 'No templates yet. Make them in the Templates tab.'));
+      TPL.templates.forEach(function (T) {
+        var b = mk('button'); b.textContent = T.name + (T.tier ? ' (' + T.tier + ')' : '');
+        b.addEventListener('click', function () { if (!CAT.length) { el('scopePrev').textContent = 'Load the product catalog first (File menu).'; return; } scopePrev = parseScope(T.name, r); tplOpen = false; renderProdSearch(r); renderScopePreview(r); });
+        pk.appendChild(b);
+      });
+    }
     var q = el('prodSearch').value.trim().toLowerCase(), res = el('prodResults'); res.textContent = '';
     if (!CAT.length) return;
-    if (!q && !prodBrowse) return;
-    var f = PROD_FILTERS[prodFilter];
+    if (!q && !(swapLine && prodBrowse)) return;
+    var useF = !!swapLine && prodFilter !== 'All', f = useF ? PROD_FILTERS[prodFilter] : PROD_FILTERS.All;   // only a swap narrows to the same kind; a search always covers the whole catalog
     var hits = q ? prodSearchHits(q, f) : CAT.filter(f), others = [];
-    if (q && prodFilter !== 'All') others = prodSearchHits(q, function (p) { return !f(p); });   // a search also looks outside the tab
-    if (q && !hits.length && others.length) res.appendChild(mk('div', { 'class': 'caption' }, 'Nothing in ' + prodFilter + '. Matches in other products:'));
+    if (q && useF) others = prodSearchHits(q, function (p) { return !f(p); });   // a search also looks outside the tab
+    if (q && !hits.length && others.length) res.appendChild(mk('div', { 'class': 'caption' }, 'Nothing of the same kind. Matches in other products:'));
     function hitBtn(p) {
       var b = mk('button', { 'class': 'pHit' });
       b.innerHTML = '<span></span><span class="caption"></span>';
@@ -5258,7 +5273,7 @@
     }
     var nTab = others.length ? 15 : 30;
     hits.slice(0, nTab).forEach(hitBtn);
-    if (hits.length > nTab) res.appendChild(mk('div', { 'class': 'caption' }, (hits.length - nTab) + ' more in ' + prodFilter + ': type more of the name.'));
+    if (hits.length > nTab) res.appendChild(mk('div', { 'class': 'caption' }, (hits.length - nTab) + ' more: type more of the name.'));
     if (others.length) {
       if (hits.length) res.appendChild(mk('div', { 'class': 'caption', style: 'margin-top:6px' }, 'Other products:'));
       others.slice(0, 15).forEach(hitBtn);
@@ -5720,10 +5735,11 @@
       '<div class="insHead"><input id="iName" type="text" autocomplete="off" aria-label="Room name"><button id="iClose" aria-label="Close room panel">&times;</button></div>' +
       '<div class="stats" id="iStats"></div>' +
       '<div class="sec" id="iProd"><div class="sh">Products</div>' +
-      '<div id="prodList"></div><div id="prodWarn"></div>' +
       '<div class="prodAdd"><div class="addHead" id="addHead">Add to this room</div>' +
-      '<div class="row" style="gap:6px;flex-wrap:nowrap"><input id="scopeText" type="text" autocomplete="off" placeholder="Template name or words" aria-label="What this room gets" style="flex:1 1 auto;min-width:0"><button id="scopeGo">Go</button></div><div id="scopePrev"></div>' +
-      '<div id="prodSearchHint" class="pWarn hidden"></div><input id="prodSearch" type="text" autocomplete="off" placeholder="Search the catalog" aria-label="Search products"><div id="prodChips" class="row" style="gap:4px"></div><div id="prodResults"></div></div></div>' +
+      '<div id="prodSearchHint" class="pWarn hidden"></div><input id="prodSearch" type="text" autocomplete="off" placeholder="Search the whole catalog" aria-label="Search products"><div id="prodChips" class="row" style="gap:4px"></div>' +
+      '<div id="tplBox" class="hidden"><div id="tplPick"></div><div class="row" style="gap:6px;flex-wrap:nowrap"><input id="scopeText" type="text" autocomplete="off" placeholder="Or type quick words" aria-label="What this room gets" style="flex:1 1 auto;min-width:0"><button id="scopeGo">Go</button></div></div><div id="scopePrev"></div>' +
+      '<div id="prodResults"></div></div>' +
+      '<div id="prodList"></div><div id="prodWarn"></div></div>' +
       '<div class="sec"><div class="sh">Doors and openings</div><div class="row" style="gap:6px"><button id="iDoor" class="primary">+ Door 32&quot;</button><button id="iOpen">+ Opening</button></div>' +
       '<div class="caption" id="iOpenHint"></div><div id="iOpenList"></div></div>' +
       '<div class="sec"><div class="sh">Notes on the plan</div><div class="caption" id="iNoteHint"></div><div id="iNoteList"></div></div>' +
