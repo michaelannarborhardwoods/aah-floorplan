@@ -300,6 +300,7 @@
   #topBar .tb.on svg { color: var(--accent); }
   #eSum { margin-left: auto; text-align: right; font-size: 12px; color: var(--muted); line-height: 1.35; padding-left: 10px; }
   #eSum b { color: var(--text); font-size: 15px; }
+  #eSum .jobSum { margin-top: 2px; } #eSum .jobSum b { font-size: 12px; } #eSum .lvSum.cur { color: var(--text); font-weight: 600; }
   #inspector { position: absolute; top: 8px; right: 8px; bottom: 8px; width: 380px; z-index: 7; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; box-shadow: 0 6px 22px rgba(0,0,0,.16); display: flex; flex-direction: column; gap: 8px; }
   #inspector.hidden, #miniIns.hidden { display: none; }
   #app.ins-open #stage { padding-right: 396px; }
@@ -6040,6 +6041,11 @@
     var t = totalsOf(rooms), ns = curLevel.stairs.length;
     el('eSum').innerHTML = '<b>' + t.area.toFixed(1) + ' sq ft</b> · ' + formatFeetInches(t.perimeter) + ' perimeter<br><span>' + (curLevel.name || '') + ' · ' + t.count + (t.count === 1 ? ' room' : ' rooms') +
       (ns ? ' · ' + ns + (ns === 1 ? ' stair set' : ' stair sets') : '') + ' · ' + (connected ? 'laser connected' : 'laser off') + '</span>';
+    if (levels.length > 1) {                             // every floor's sq ft and the job total, under this floor's line
+      var hx = function (v) { return String(v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
+      var jt = 0, parts = levels.map(function (lv) { var a = totalsOf(levelRooms(lv)).area; jt += a; return '<span class="lvSum' + (lv === curLevel ? ' cur' : '') + '">' + hx(lv.name || 'Level') + ' ' + a.toFixed(1) + '</span>'; });
+      el('eSum').innerHTML += '<div class="jobSum">' + parts.join(' · ') + ' · <b>Job ' + jt.toFixed(1) + ' sq ft</b></div>';
+    }
     var r = byId(selectedId), has = !!(r && r.closed && r.id !== activeId);
     // short panel on the build page
     el('miniIns').classList.toggle('hidden', !(has && appMode === 'build'));
