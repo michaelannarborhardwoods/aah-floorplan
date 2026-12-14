@@ -4378,7 +4378,7 @@
   // ---------- work order: every line sits in a stage, and rooms, templates and the quote list stages in this order ----------
   var STAGE_DEFS = [
     ['demo_trim', 'Trim removal'], ['demo_floor', 'Carpet and flooring removal'], ['doors', 'Door removal'], ['prep', 'Subfloor prep'],
-    ['moving', 'Appliance and content moving'], ['flooring', 'Flooring'], ['transitions', 'Transitions and vents'], ['repairs', 'Repairs'],
+    ['moving', 'Appliance and content moving'], ['flooring', 'Flooring'], ['adhesive', 'Adhesive'], ['transitions', 'Transitions and vents'], ['repairs', 'Repairs'],
     ['install', 'Install labor'], ['sanding', 'Sanding labor'], ['sand_addons', 'Sanding add-ons'], ['stain', 'Staining'], ['seal', 'Seal coat'],
     ['finish', 'Finish coats'], ['trim', 'Trim material'], ['trim_labor', 'Trim labor'], ['door_cut', 'Door cutting'], ['cleanup', 'Protection and cleanup'],
     ['fees', 'Delivery and fees'], ['stairs', 'Stairs'], ['shop', 'Shop work'], ['other', 'Other']];
@@ -4391,6 +4391,7 @@
     if (p.stage && STAGE_NAME[p.stage]) return p.stage;  // set by hand in the catalog
     var s = (p.sku || '').toLowerCase(), pa = (p.path || '').toLowerCase();
     if (isFlooring(p)) return 'flooring';
+    if (p.type === 'Adhesive' || /\\adhesives\b/.test(pa) || s === 'hardwood flooring glue') return 'adhesive';   // glue is a material, not install labor
     if (/^steps/.test(pa) || /tread|riser|stair|nosing radius/.test(s)) return 'stairs';
     if (/demo\\trim|moulding removal|base removal/.test(pa + ' ' + s)) return 'demo_trim';
     if (/^demo/.test(pa) || /carpet removal|flooring removal|tack strip/.test(s)) return 'demo_floor';
