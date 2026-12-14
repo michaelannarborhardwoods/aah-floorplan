@@ -4238,6 +4238,7 @@
   }
   var WASTE = { straightNarrow: [5, 12], straightWide: [10, 12], angled: [15, 15], herringbone: [15, 20] };   // [unfinished, prefinished] %, from the spec
   function wasteRule(r, p, part) {
+    if (typeof p.waste === 'number' && p.waste >= 0) return { pct: p.waste, why: 'set in the catalog for this product' };   // a product's own waste beats the layout rule
     var t = r.layout.type, pre = p.finish === 'Prefinished' ? 1 : 0;
     if (part === 'border') { var wd = (p.width || 0) >= 5; return { pct: (wd ? WASTE.straightWide : WASTE.straightNarrow)[pre], why: 'border boards (no border rule yet: using the straight-lay value)', assumed: true }; }
     if (t === 'herringbone') return { pct: WASTE.herringbone[pre], why: 'herringbone' };
@@ -4295,8 +4296,8 @@
     floors.forEach(function (x) {
       if ((x.p.width || 0) >= 5 && !has(/glue assist|glue down|full glue/i))
         w.push({ t: x.p.sku + ' is ' + fmtIn(x.p.width) + ' wide: 5" and wider needs glue-assist install and glue.', fix: x.p.finish === 'Prefinished' ? 'Install prefinished glue assist >4"' : 'Install unfinished flooring Glue assist install >4"' });
-      if ((x.p.width || 0) >= 5 && !ls.some(function (y) { return y.p && y.p.sku === 'Hardwood flooring glue'; })) w.push({ t: 'Add the glue itself (Hardwood flooring glue): its coverage is not in the catalog, so type the count.', fix: 'Hardwood flooring glue' });
-      if (!x.p.upb) w.push({ t: x.p.sku + ': box size not in the catalog, so the order is in sq ft, not whole boxes.' });
+      if ((x.p.width || 0) >= 5 && !ls.some(function (y) { return y.p && (/adhesives/i.test(y.p.path || '') || y.p.sku === 'Hardwood flooring glue'); })) w.push({ t: 'Add the glue: search "glue" and pick the adhesive for this install.' });
+      if (!x.p.upb && !x.p.exactOrder) w.push({ t: x.p.sku + ': box size not in the catalog, so the order is in sq ft, not whole boxes.' });
     });
     floors.forEach(function (x) {
       if (x.p.finish === 'Prefinished' && has(/install unfinished/i)) w.push({ t: x.p.sku + ' is prefinished, but the room has an unfinished install line.' });
