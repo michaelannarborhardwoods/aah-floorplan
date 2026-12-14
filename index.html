@@ -199,6 +199,9 @@
   .pName { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pQty { flex: none; color: var(--muted); font-size: 12px; } .pAmt2 { flex: none; font-variant-numeric: tabular-nums; min-width: 64px; text-align: right; }
   .pDet { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px 8px; }
+  .pSide { font-size: 13px; font-weight: 700; margin: 10px 0 0; padding: 0 6px; }
+  .mOrder { margin-top: 18px; } .mOrder h3 { margin: 0 0 4px; font-size: 16px; }
+  .qTable tr.qSide td { font-weight: 700; padding-top: 8px; }
   .pGroup { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-top: 6px; padding: 0 6px; }
   #inspector .sec > .sh { cursor: pointer; user-select: none; }
   #inspector .sec > .sh::before { content: '\25BE  '; color: var(--muted); }
@@ -4343,7 +4346,7 @@
             F.net += c.net; F.withWaste += c.qty; R.floor += c.net * (1 + c.waste / 100) * p.sell;
           } else if (c.hourly) { Q.hourLo += c.amount; Q.hourHi += c.amountHi; R.hourLo += c.amount; R.hourHi += c.amountHi; Q.cost += c.mid * (p.cost || 0); }
           else { if (p.category === 'labor') Q.lab += c.amount; else Q.mat += c.amount; Q.cost += c.qty * (p.cost || 0); R.total += c.amount; }
-          Q.lines.push({ level: lv.name, room: r.name, stairs: '', step: STAGE_NAME[lineStage(ln)], sku: p.pendingName || p.sku, description: p.desc || '', quantity: +(c.hourly ? c.mid : c.qty).toFixed(2), unit: p.unit,
+          Q.lines.push({ level: lv.name, room: r.name, stairs: '', step: groupName(groupKey(ln)), side: isMatLine(p) ? 'Materials' : 'Labor', sku: p.pendingName || p.sku, description: p.desc || '', quantity: +(c.hourly ? c.mid : c.qty).toFixed(2), unit: p.unit,
             price: p.sell, amount: +(isFlooring(p) ? c.net * (1 + c.waste / 100) * p.sell : c.amount).toFixed(2), allowance: c.hourly || undefined, hours_low: c.hourly ? c.lo : undefined, hours_high: c.hourly ? c.hi : undefined,
             part: ln.part !== 'room' ? ln.part : undefined, waste_pct: isFlooring(p) ? c.waste : undefined, net_sqft: isFlooring(p) ? +c.net.toFixed(2) : undefined, not_in_app_yet: p.pending || undefined, cat: p.category || 'material' });
         });
@@ -4355,7 +4358,7 @@
     if (jobLines.length) {                               // whole-job items: their own heading, listed after the rooms
       var JR = { name: 'Whole job', color: '#8a8a84', lines: jobLines, total: 0, floor: 0, hourLo: 0, hourHi: 0, area: 0, warns: [] };
       jobLines.forEach(function (x) { var p = x.c.p; if (p.category === 'labor') Q.lab += x.c.amount; else Q.mat += x.c.amount; Q.cost += x.c.qty * (p.cost || 0); JR.total += x.c.amount;
-        Q.lines.push({ level: '', room: 'Whole job', stairs: '', step: STAGE_NAME[stageOf(p)], sku: p.pendingName || p.sku, description: p.desc || '', quantity: +x.c.qty.toFixed(2), unit: p.unit, price: p.sell, amount: +x.c.amount.toFixed(2), cat: p.category || 'material' }); });
+        Q.lines.push({ level: '', room: 'Whole job', stairs: '', step: isMatLine(p) ? groupName('m:' + matGroupOf(p)) : STAGE_NAME[stageOf(p)], side: isMatLine(p) ? 'Materials' : 'Labor', sku: p.pendingName || p.sku, description: p.desc || '', quantity: +x.c.qty.toFixed(2), unit: p.unit, price: p.sell, amount: +x.c.amount.toFixed(2), cat: p.category || 'material' }); });
       jobItems.forEach(function (j) { if (!CATMAP[j.sku]) JR.warns.push({ t: j.sku + ': not in the loaded catalog.' }); });
       Q.levels.push({ name: '', rooms: [JR], total: JR.total, job: true });
     }
@@ -4437,7 +4440,19 @@
     return changed;
   }
   function lineStage(ln) { return ln.stage || stageOf(prodOf(ln)); }
-  function sortedLines(r) { return (r.products || []).map(function (ln, i) { return { ln: ln, i: i }; }).sort(function (a, b) { return stageIdx(lineStage(a.ln)) - stageIdx(lineStage(b.ln)) || a.i - b.i; }); }
+  // materials and labor are kept apart: a material sits in a material group, a labor line in its work type
+  var MAT_DEFS = [['flooring', 'Flooring'], ['adhesive', 'Adhesive'], ['underlay', 'Underlayment and subfloor'], ['transitions', 'Transitions and vents'], ['stairs', 'Stair parts'],
+    ['trim', 'Trim'], ['finish', 'Stain, sealer and finish'], ['protection', 'Protection and supplies'], ['other', 'Other materials']];
+  var MAT_ONLY = ['flooring', 'adhesive', 'trim'];       // work types that only ever hold materials: not offered for labor lines
+  function isMatLine(p) { return !!p && (p.category || 'material') === 'material'; }
+  function matGroupOf(p) {
+    if (isFlooring(p)) return 'flooring';
+    return { adhesive: 'adhesive', prep: 'underlay', transitions: 'transitions', stairs: 'stairs', trim: 'trim', stain: 'finish', seal: 'finish', finish: 'finish', sanding: 'finish', sand_addons: 'finish', cleanup: 'protection', moving: 'protection' }[stageOf(p)] || 'other';
+  }
+  function groupKey(ln) { var p = prodOf(ln); return isMatLine(p) ? 'm:' + matGroupOf(p) : 'l:' + lineStage(ln); }
+  function groupIdx(k) { if (k.charAt(0) === 'm') { var i = MAT_DEFS.findIndex(function (d) { return 'm:' + d[0] === k; }); return i < 0 ? 99 : i; } return 100 + stageIdx(k.slice(2)); }
+  function groupName(k) { if (k.charAt(0) === 'm') { var d = MAT_DEFS.filter(function (x) { return 'm:' + x[0] === k; })[0]; return d ? d[1] : 'Other materials'; } return STAGE_NAME[k.slice(2)] || k.slice(2); }
+  function sortedLines(r) { return (r.products || []).map(function (ln, i) { return { ln: ln, i: i, g: groupKey(ln) }; }).sort(function (a, b) { return groupIdx(a.g) - groupIdx(b.g) || a.i - b.i; }); }
   // counts a count line can follow: doors by type, transitions, vents
   function autoSrc(p) {
     var s = (p.sku || '').toLowerCase();
@@ -4867,13 +4882,14 @@
   function lineId(ln) { if (!ln._id) ln._id = 'L' + (lineSeq++); return ln._id; }
   function unitShort(u) { return { SF: 'sf', LF: 'lf', EA: 'ea', SY: 'sy', HR: 'hr' }[u] || u; }
   function roomLines(r, host) {                          // one room's products, grouped by work type; returns the room total
-    var tot = 0, lastStage = null, groupEl = null, groupTot = 0, groupHead = null;
+    var tot = 0, lastStage = null, lastSide = null, groupEl = null, groupTot = 0, groupHead = null;
     function closeGroup() { if (groupHead) groupHead.lastChild.textContent = money(groupTot); }
     sortedLines(r).forEach(function (x) {
-      var ln = x.ln, i = x.i, c = lineCalc(r, ln), p = c.p, st = lineStage(ln), id = lineId(ln), open = !!prodOpen[id];
+      var ln = x.ln, i = x.i, c = lineCalc(r, ln), p = c.p, st = x.g, id = lineId(ln), open = !!prodOpen[id];
+      if (st.charAt(0) !== lastSide) { lastSide = st.charAt(0); host.appendChild(mk('div', { 'class': 'pSide' }, lastSide === 'm' ? 'Materials' : 'Labor')); }
       if (st !== lastStage) {
         closeGroup(); lastStage = st; groupTot = 0;
-        groupHead = mk('div', { 'class': 'pGroup' }, '<span></span><span></span>'); groupHead.firstChild.textContent = STAGE_NAME[st] || st; host.appendChild(groupHead);
+        groupHead = mk('div', { 'class': 'pGroup' }, '<span></span><span></span>'); groupHead.firstChild.textContent = groupName(st); host.appendChild(groupHead);
       }
       var row = mk('div', { 'class': 'prodRow' + (open ? ' open' : '') + (swapLine === ln ? ' swapping' : '') });
       var line = mk('button', { 'class': 'pLine', title: 'Tap to change, swap or remove' });
@@ -5022,10 +5038,12 @@
     d.appendChild(info);
     c.warn.forEach(function (w) { d.appendChild(mk('div', { 'class': 'pWarn' })).textContent = w; });
     var act = mk('div', { 'class': 'pCtl' });
-    var sts = mk('select', { 'aria-label': 'Work step' });
-    stageOrder.forEach(function (k) { var op = mk('option', { value: k }); op.textContent = STAGE_NAME[k]; sts.appendChild(op); });
-    sts.value = lineStage(ln); sts.addEventListener('change', function () { ln.stage = sts.value; ch(); });
-    act.appendChild(mk('span', { 'class': 'caption' }, 'Work type')); act.appendChild(sts);
+    if (!isMatLine(p)) {                                 // materials are grouped by what they are; only labor picks a work type
+      var sts = mk('select', { 'aria-label': 'Work step' });
+      stageOrder.forEach(function (k) { if (MAT_ONLY.indexOf(k) >= 0 && lineStage(ln) !== k) return; var op = mk('option', { value: k }); op.textContent = STAGE_NAME[k]; sts.appendChild(op); });
+      sts.value = lineStage(ln); sts.addEventListener('change', function () { ln.stage = sts.value; ch(); });
+      act.appendChild(mk('span', { 'class': 'caption' }, 'Work type')); act.appendChild(sts);
+    } else act.appendChild(mk('span', { 'class': 'caption' }, 'Material: ' + groupName('m:' + matGroupOf(p))));
     var sw = mk('button'); sw.textContent = swapLine === ln ? 'Cancel swap' : 'Swap';
     sw.addEventListener('click', function () {
       swapLine = swapLine === ln ? null : ln;
@@ -5585,6 +5603,35 @@
     var d = new Date(), pad = function (n) { return ('0' + n).slice(-2); };
     return base + '-' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.pdf';
   }
+  function materialsOrder(Q) {                           // every material on the job, one line per product, grouped by vendor
+    var by = {}, list = [];
+    Q.levels.forEach(function (L) { L.rooms.forEach(function (R) { R.lines.forEach(function (x) {
+      var p = x.c.p; if (!p || !isMatLine(p) || x.c.hourly) return;
+      var k = p.sku, o = by[k] || (by[k] = { p: p, qty: 0 }); if (!isFlooring(p)) o.qty += +x.c.qty || 0;
+      if (list.indexOf(o) < 0) list.push(o);
+    }); }); });
+    list.forEach(function (o) { var F = Q.floors[o.p.sku]; if (F) { o.qty = F.billed; o.boxes = F.boxes ? F.boxes + (F.extraBox || 0) : null; } });
+    var vend = {}; list.forEach(function (o) { var v = (o.p.vendor || '').trim() || 'No vendor in the catalog'; (vend[v] = vend[v] || []).push(o); });
+    return Object.keys(vend).sort(function (a, b) { return (a === 'No vendor in the catalog') - (b === 'No vendor in the catalog') || a.localeCompare(b); }).map(function (v) {
+      return { vendor: v, items: vend[v].sort(function (a, b) { return MAT_DEFS.findIndex(function (d) { return d[0] === matGroupOf(a.p); }) - MAT_DEFS.findIndex(function (d) { return d[0] === matGroupOf(b.p); }); }) };
+    });
+  }
+  function materialsOrderTable(Q) {
+    var wrap = mk('div', { 'class': 'mOrder' }), V = materialsOrder(Q);
+    wrap.appendChild(mk('h3', {}, 'Materials order'));
+    if (!V.length) { wrap.appendChild(mk('div', { 'class': 'caption' }, 'No materials on this job yet.')); return wrap; }
+    wrap.appendChild(mk('div', { 'class': 'caption' }, 'Flooring is the amount to order with waste and whole boxes. Everything else is the total across the rooms.'));
+    var t = mk('table', { 'class': 'qTable' }), tb = mk('tbody'); t.appendChild(tb);
+    function tr(cells, cls) { var row = mk('tr', { 'class': cls || '' }); cells.forEach(function (c) { var td = mk('td'); td.textContent = c; row.appendChild(td); }); tb.appendChild(row); return row; }
+    V.forEach(function (g) {
+      tr([g.vendor, '', showCosts ? 'Cost' : ''], 'qLevel');
+      g.items.forEach(function (o) {
+        var p = o.p, q = qtyText(o.qty, p.unit) + (o.boxes ? ' (' + o.boxes + ' boxes of ' + p.upb + ')' : '') + (p.exactOrder ? ' (exact amount)' : '');
+        tr([p.pendingName || p.sku, q, showCosts && p.cost ? money(o.qty * p.cost) : '']);
+      });
+    });
+    wrap.appendChild(t); return wrap;
+  }
   function renderQuote() {
     var host = el('quoteBody'); if (!host) return;
     host.textContent = '';
@@ -5626,9 +5673,11 @@
       L.rooms.forEach(function (R) {
         if (!R.lines.length) return;
         var hd = tr([R.name, R.area ? R.area.toFixed(1) + ' sq ft' : '', '', ''], 'qRoom', R);
-        var lastSt = null;
+        var lastSt = null, lastSd = null;
         R.lines.forEach(function (x) {
-          var stq = lineStage(x.ln); if (stq !== lastSt) { lastSt = stq; tr([STAGE_NAME[stq], '', '', ''], 'qStep', R); }
+          var stq = x.ln.job ? (isMatLine(x.c.p) ? 'm:' + matGroupOf(x.c.p) : 'l:' + stageOf(x.c.p)) : groupKey(x.ln);
+          if (stq.charAt(0) !== lastSd) { lastSd = stq.charAt(0); tr([lastSd === 'm' ? 'Materials' : 'Labor', '', '', ''], 'qSide', R); }
+          if (stq !== lastSt) { lastSt = stq; tr([groupName(stq), '', '', ''], 'qStep', R); }
           var p = x.c.p, fl = isFlooring(p);
           tr([(p.pendingName || p.sku) + (x.ln.part && x.ln.part !== 'room' ? ' (' + x.ln.part + ')' : ''), x.c.hourly ? x.c.lo + '–' + x.c.hi + ' hr, ' + x.c.mid + ' included' : qtyText(fl ? x.c.net : x.c.qty, p.unit) + (fl ? ' + ' + x.c.waste + '%' : ''),
               money(p.sell), x.c.hourly ? money(lineAmt(x.c.mid, p.sell)) : money(lineAmt(fl ? x.c.net * (1 + x.c.waste / 100) : x.c.qty, p.sell))], '', R);
@@ -5645,7 +5694,7 @@
         var F = Q.floors[k], p = F.p;
         tr([(p.pendingName || p.sku), F.net.toFixed(1) + ' sq ft net, ' + F.withWaste.toFixed(1) + ' with waste, ' + F.billed.toFixed(1) + ' ordered (' + money(F.amount) + ')', money(p.sell),
             F.roundAdd > 1e-6 ? '+ ' + money(F.roundAdd * p.sell) : money(0)]);
-        tr(['', p.upb ? F.boxes + ' boxes of ' + p.upb + ' sq ft = ' + (F.boxes * p.upb).toFixed(1) + ' sq ft (' + (F.boxes * p.upb - F.withWaste).toFixed(1) + ' to fill the last box)' + (F.extraBox ? ', + 1 repair box (' + p.upb + ' sq ft)' : '') + ' = ' + F.billed.toFixed(1) + ' sq ft billed' : 'Box size unknown: billed on sq ft with waste', '', ''], 'qNote');
+        tr(['', p.upb ? F.boxes + ' boxes of ' + p.upb + ' sq ft = ' + (F.boxes * p.upb).toFixed(1) + ' sq ft (' + (F.boxes * p.upb - F.withWaste).toFixed(1) + ' to fill the last box)' + (F.extraBox ? ', + 1 repair box (' + p.upb + ' sq ft)' : '') + ' = ' + F.billed.toFixed(1) + ' sq ft billed' : (p.exactOrder ? 'Ordered in the exact amount: billed on sq ft with waste' : 'Box size unknown: billed on sq ft with waste'), '', ''], 'qNote');
       });
     }
     tr(['Material', '', '', money(D.mat)], 'qTot'); tr(['Labor', '', '', money(D.lab)], 'qTot');
@@ -5654,6 +5703,7 @@
     tr(['Total before tax', '', '', rng(grandLo, grandHi)], 'qTot qGrand');
     if (showCosts) { var sell = Q.total + Q.hourLo; tr(['Your cost (internal)', '', '', money(Q.cost) + (sell ? ' · margin ' + Math.round((1 - Q.cost / sell) * 100) + '%' : '')], 'qTot'); }
     host.appendChild(t);
+    host.appendChild(materialsOrderTable(Q));
     var ws = []; Q.levels.forEach(function (L) { L.rooms.forEach(function (R) { if (R.lines.length) R.warns.forEach(function (w) { ws.push(R.name + ': ' + w.t); }); }); });
     if (ws.length) { var wl = mk('div', { 'class': 'qWarn' }); wl.appendChild(mk('b', {}, 'Check before sending')); ws.forEach(function (w) { wl.appendChild(mk('div', {}, '')).textContent = '• ' + w; }); host.appendChild(wl); }
     host.appendChild(mk('div', { 'class': 'caption' }, 'Tax is not included (the rate is a Hardwood Hub setting). Minimum charges are not applied automatically yet.'));
