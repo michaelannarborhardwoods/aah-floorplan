@@ -4356,6 +4356,8 @@
       Q.levels.push(L);
     });
     var jobLines = jobItems.map(function (j) { var p = CATMAP[j.sku]; return p ? { ln: { sku: j.sku, qty: j.qty, manual: true, part: 'room', stage: null, job: true }, c: { p: p, qty: j.qty, net: j.qty, waste: 0, hourly: false, lo: 0, hi: 0, amount: j.qty * p.sell, amountHi: j.qty * p.sell, warn: [] } } : null; }).filter(Boolean);
+    Q.autoFreight = autoFreight(Q.floors);              // freight a flooring product brings with it (set on its product page)
+    Q.autoFreight.forEach(function (a) { var p = a.p; jobLines.push({ ln: { sku: p.sku, qty: a.qty, manual: true, part: 'room', stage: null, job: true, auto: a.why }, c: { p: p, qty: a.qty, net: a.qty, waste: 0, hourly: false, lo: 0, hi: 0, amount: a.qty * p.sell, amountHi: a.qty * p.sell, warn: [] } }); });
     if (jobLines.length) {                               // whole-job items: their own heading, listed after the rooms
       var JR = { name: 'Whole job', color: '#8a8a84', lines: jobLines, total: 0, floor: 0, hourLo: 0, hourHi: 0, area: 0, warns: [] };
       jobLines.forEach(function (x) { var p = x.c.p; if (p.category === 'labor') Q.lab += x.c.amount; else if (p.category === 'freight') Q.fr += x.c.amount; else Q.mat += x.c.amount; Q.cost += x.c.qty * (p.cost || 0); JR.total += x.c.amount;
@@ -4916,6 +4918,16 @@
     return tot;
   }
   var jobOpen = {};                                      // which whole-job lines are opened for editing
+  function autoFreight(floors) {                         // per sq ft: on the sq ft ordered (whole boxes); flat: once per job, even if two floors share it
+    var out = [], flat = {};
+    Object.keys(floors).forEach(function (k) {
+      var F = floors[k], p = F.p, fr = p.freight, fp = fr && fr.sku ? CATMAP[fr.sku] : null; if (!fp) return;
+      var sf = p.upb ? (Math.ceil(F.withWaste / p.upb - 1e-9) + (p.finish === 'Prefinished' ? 1 : 0)) * p.upb : F.withWaste;
+      if (fp.unit === 'SF') out.push({ p: fp, qty: +sf.toFixed(2), why: 'freight on ' + (+sf.toFixed(1)) + ' sq ft of ' + (p.pendingName || p.sku) });
+      else if (!flat[fp.sku]) { flat[fp.sku] = 1; out.push({ p: fp, qty: 1, why: 'freight for ' + (p.pendingName || p.sku) }); }
+    });
+    return out;
+  }
   function jobBlock() {                                  // the whole-job items, laid out like a room's products, in the job's grey
     var blk = mk('div', { 'class': 'roomBlock jobBlock' }); blk.style.setProperty('--rc', '#8a8a84');
     var hd = mk('div', { 'class': 'roomHead' }, '<span class="rDot"></span><span class="rName">Whole job</span><span class="rArea">not in a room</span><span class="rTot"></span>'); blk.appendChild(hd);
@@ -4942,7 +4954,14 @@
       }
       blk.appendChild(row); if (p) tot += j.qty * p.sell;
     });
-    if (!jobItems.length) blk.appendChild(mk('div', { 'class': 'caption' }, 'Nothing yet. Delivery, dumpsters and fees go here: Whole job on the top bar.'));
+    var AF = []; try { AF = quoteOf().autoFreight || []; } catch (e) { AF = []; }
+    AF.forEach(function (a) {                            // added by a flooring product's freight setting: change it on that product's page
+      var row = mk('div', { 'class': 'prodRow' }), line = mk('div', { 'class': 'pLine' });
+      var nm = mk('span', { 'class': 'pName' }); nm.textContent = (a.p.pendingName || a.p.sku); var q = mk('span', { 'class': 'pQty' }); q.textContent = (+a.qty.toFixed(2)) + ' ' + unitShort(a.p.unit);
+      var am = mk('span', { 'class': 'pAmt2' }); am.textContent = money(a.qty * a.p.sell); line.appendChild(nm); line.appendChild(q); line.appendChild(am); row.appendChild(line);
+      row.appendChild(mk('div', { 'class': 'caption' })).textContent = 'Added automatically: ' + a.why + '.'; blk.appendChild(row); tot += a.qty * a.p.sell;
+    });
+    if (!jobItems.length && !AF.length) blk.appendChild(mk('div', { 'class': 'caption' }, 'Nothing yet. Delivery, dumpsters and fees go here: Whole job on the top bar.'));
     hd.querySelector('.rTot').textContent = money(tot);
     return blk;
   }
