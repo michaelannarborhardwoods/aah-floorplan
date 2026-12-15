@@ -1743,7 +1743,27 @@
     var c1 = roomCenter(r); r.origin = { x: r.origin.x + c0.x - c1.x, y: r.origin.y + c0.y - c1.y }; r.attached = false;
     return null;
   }
+  function rotateGroup(G, deg) {                         // several selected rooms turn together, as one piece, about the group's center
+    var bad = null; G.forEach(function (q) { if (!bad && Math.abs(deg % 90) > 1e-9 && q.cuts && q.cuts.length) bad = q.name; });
+    if (bad) return bad + ' has cutouts, which only turn in 90\u00b0 steps. Rotate the group by a multiple of 90\u00b0.';
+    var cs0 = G.map(roomCenter), x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    G.forEach(function (q) { cornersOf(q).forEach(function (p) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }); });
+    var gx = (x0 + x1) / 2, gy = (y0 + y1) / 2, th = deg * Math.PI / 180, cs = Math.cos(th), sn = Math.sin(th);
+    for (var i = 0; i < G.length; i++) {
+      var err = rotateRoom(G[i], deg); if (err) return G[i].name + ': ' + err;
+      var dx = cs0[i].x - gx, dy = cs0[i].y - gy, nx = gx + dx * cs + dy * sn, ny = gy - dx * sn + dy * cs, c1 = roomCenter(G[i]);
+      G[i].origin = { x: G[i].origin.x + nx - c1.x, y: G[i].origin.y + ny - c1.y }; G[i].attached = false;
+    }
+    return null;
+  }
   function doRotate(deg) {
+    var G = groupRooms();
+    if (G && G.length > 1) {
+      var gerr = rotateGroup(G, deg);
+      el('rotNote').textContent = gerr || (G.length + ' rooms rotated together ' + Math.abs(deg) + (deg < 0 ? '\u00b0 counterclockwise.' : '\u00b0 clockwise.'));
+      if (!gerr) { selCorner = null; selDot = null; selWall = null; render(); notifyChange(); }
+      return;
+    }
     var r = byId(selectedId);
     if (!r || !r.closed || r.id === activeId) { el('rotNote').textContent = 'Select a closed room first.'; return; }
     var err = rotateRoom(r, deg);
@@ -1753,7 +1773,7 @@
     render(); notifyChange();
   }
   function renderRotate() {
-    var r = byId(selectedId), ok = !!(r && r.closed && r.id !== activeId);
+    var r = byId(selectedId), G = groupRooms(), ok = !!(r && r.closed && r.id !== activeId) || !!(G && G.length > 1);
     ['rotL', 'rotR', 'rotApply'].forEach(function (id) { el(id).disabled = !ok; });
     if (!ok && el('rotNote').textContent.indexOf('rotated') < 0) el('rotNote').textContent = 'Tap a room to select it.';
     else if (ok && /^(Tap a room|Select a closed room)/.test(el('rotNote').textContent)) el('rotNote').textContent = '';
