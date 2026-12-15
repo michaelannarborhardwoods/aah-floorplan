@@ -2234,6 +2234,9 @@
     if (isSel) {                                         // selection halo
       pathOf(ctx, ring, true); ctx.globalAlpha = 0.35; ctx.strokeStyle = C.acc; ctx.lineWidth = 9; ctx.lineJoin = 'round'; ctx.stroke(); ctx.globalAlpha = 1;
     }
+    if (dropRoomId !== null && r.id === dropRoomId && r.closed) {   // a product dragged over this room: it lands here
+      pathOf(ctx, ring, true); ctx.globalAlpha = 0.25; ctx.fillStyle = C.acc; ctx.fill(); ctx.globalAlpha = 0.9; ctx.strokeStyle = C.acc; ctx.lineWidth = 4; ctx.setLineDash([8, 5]); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+    }
     if (n >= 2 && !r.closed) {                           // closing line back to start
       var a = pts[pts.length - 1], b = pts[0];
       if (Math.hypot(a.x - b.x, a.y - b.y) > 0.01) {
@@ -2290,6 +2293,10 @@
         ctx.font = '600 13px system-ui, sans-serif'; ctx.fillStyle = C.text; ctx.fillText(r.name, c.x, c.y - (small >= 52 ? 8 : 0) + dy);
         if (r.closed) drawScopeBadge(ctx, r, c.x - ctx.measureText(r.name).width / 2 - 16, c.y - (small >= 52 ? 8 : 0) + dy, C);
         if (small >= 52) { ctx.font = '12px system-ui, sans-serif'; ctx.fillStyle = C.muted; ctx.fillText(m.area.toFixed(1) + ' sq ft', c.x, c.y + 8 + dy); }
+        if (small >= 68 && r.closed) {                   // the room's overall size, wall to wall
+          var dimTxt = roomDimsText(pts);
+          if (dimTxt) { ctx.font = '11px system-ui, sans-serif'; ctx.fillStyle = C.muted; ctx.fillText(dimTxt, c.x, c.y + 22 + dy); }
+        }
       }
     }
     if (patView !== 'plan' && r.closed && r.layout && isPattern(r.layout.type)) drawPattern(ctx, r, C, ring);   // plan view: an arrow only, no boards
@@ -2435,6 +2442,15 @@
     return best;
   }
 
+  function roomDimsText(pts) {                           // overall width × length of a room, along its own longest wall (so a rotated room reads right)
+    if (!pts || pts.length < 3) return '';
+    var best = 0, ang = 0;
+    for (var i = 0; i < pts.length; i++) { var a = pts[i], b = pts[(i + 1) % pts.length], d = Math.hypot(b.x - a.x, b.y - a.y); if (d > best) { best = d; ang = Math.atan2(b.y - a.y, b.x - a.x); } }
+    var cs = Math.cos(-ang), sn = Math.sin(-ang), u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    pts.forEach(function (q) { var u = q.x * cs - q.y * sn, v = q.x * sn + q.y * cs; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); });
+    var w = u1 - u0, h = v1 - v0; if (!(w > 0.1 && h > 0.1)) return '';
+    return formatFeetInches(Math.max(w, h)) + ' × ' + formatFeetInches(Math.min(w, h));
+  }
   function hitRoom(s) {                                  // the room under the pointer, smallest first so inner rooms win
     var p = toPlan(s), best = null, bestArea = Infinity;
     visibleRooms().forEach(function (r) {
@@ -5339,6 +5355,30 @@
     setTimeout(function () { lo.focus(); }, 0);
   }
   var prodBrowse = false, tplOpen = false;              // the catalog list shows while typing a search (or same-kind products during a swap); the Templates box opens the template list
+  var dragSku = null, dropRoomId = null;                 // a product being dragged from the side panel, and the room it is over
+  function dropProductOnRoom(p, room) {                  // same rules as tapping the product: counts ask how many, hourly asks the hours
+    var res = el('prodResults');
+    function done() { selectedId = room.id; el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(room); }
+    if (p.hourly || p.unit === 'HR') { askHours(res.firstChild || res, p, function (a, c) { addLine(room, p, { quiet: true, lo: a, hi: c }); done(); }); return; }
+    if (isCountItem(p)) { askQty(res.firstChild || res, p, function (n) { addLine(room, p, { quiet: true, qty: n, manual: true }); done(); }); return; }
+    addLine(room, p, { quiet: true }); done();
+  }
+  (function wirePlanDrop() {
+    var cv = el('plan'); if (!cv) return;
+    cv.addEventListener('dragover', function (e) {
+      if (!dragSku) return; e.preventDefault(); try { e.dataTransfer.dropEffect = 'copy'; } catch (err) { /* fine */ }
+      var room = hitRoom(evPos(e)), id = room ? room.id : null; if (id !== dropRoomId) { dropRoomId = id; render(); }
+    });
+    cv.addEventListener('dragleave', function () { if (dropRoomId !== null) { dropRoomId = null; render(); } });
+    cv.addEventListener('drop', function (e) {
+      e.preventDefault(); var sku = dragSku; try { sku = e.dataTransfer.getData('text/plain') || sku; } catch (err) { /* use dragSku */ }
+      dragSku = null; dropRoomId = null;
+      var p = CATMAP[sku], room = hitRoom(evPos(e));
+      if (!p) { render(); return; }
+      if (!room) { bgNote = { text: 'Drop the product inside a room to add it there.' }; render(); return; }
+      dropProductOnRoom(p, room);
+    });
+  })();
   function renderProdSearch(r) {
     var chips = el('prodChips'); chips.textContent = '';
     var tb = mk('button', { 'class': tplOpen ? 'on' : '' }); tb.textContent = 'Templates';
@@ -5366,6 +5406,11 @@
       b.innerHTML = '<span></span><span class="caption"></span>';
       b.firstChild.textContent = p.pendingName || p.sku;
       b.lastChild.textContent = money(p.sell) + '/' + ({ SF: 'sq ft', LF: 'lin ft', EA: 'ea', SY: 'sq yd', HR: 'hr' }[p.unit] || p.unit) + (p.width ? ' · ' + fmtIn(p.width) : '') + (p.finish ? ' · ' + p.finish.toLowerCase() : '') + (p.pending ? ' · not in app yet' : '');
+      if (!swapLine) {                                   // drag onto a room on the plan to add it there
+        b.draggable = true; b.title = 'Tap to add to the selected room, or drag onto any room on the plan';
+        b.addEventListener('dragstart', function (e) { dragSku = p.sku; try { e.dataTransfer.setData('text/plain', p.sku); e.dataTransfer.effectAllowed = 'copy'; } catch (err) { /* older browser */ } });
+        b.addEventListener('dragend', function () { dragSku = null; dropRoomId = null; render(); });
+      }
       b.addEventListener('click', function () { if (!swapLine && (p.hourly || p.unit === 'HR')) { askHours(res, p, function (a, c) { var G2 = groupRooms(), tg = G2 && G2.length > 1 ? G2 : [r]; tg.forEach(function (q) { addLine(q, p, { quiet: true, lo: a, hi: c }); }); el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(r); }); return; } if (!swapLine && isCountItem(p)) { askQty(res, p, function (n) { var G2 = groupRooms(), tg = G2 && G2.length > 1 ? G2 : [r]; tg.forEach(function (q) { addLine(q, p, { quiet: true, qty: n, manual: true }); }); el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(r); }); return; } var G = groupRooms(); if (swapLine) { var own = (G || [r]).filter(function (q) { return (q.products || []).indexOf(swapLine) >= 0; })[0] || r; addLine(own, p); } else if (G && G.length > 1) { G.forEach(function (q) { if (!(q.products || []).some(function (ln) { return ln.sku === p.sku; })) addLine(q, p, { quiet: true }); }); prodSig = ''; render(); notifyChange(); } else addLine(r, p); el('prodSearch').value = ''; prodBrowse = false; renderProdSearch(r); });
       res.appendChild(b);
     }
