@@ -4231,7 +4231,7 @@
   try { var cs0 = localStorage.getItem('aahCatalog'); if (cs0) { var cj0 = JSON.parse(cs0); catLoad(cj0.items || [], cj0.info); } } catch (e) { /* no saved catalog */ }
   function catSave() { try { localStorage.setItem('aahCatalog', JSON.stringify({ items: CAT, info: CATINFO })); return true; } catch (e) { return false; } }
   function prodOf(ln) { return CATMAP[ln.sku] || ln.snap || null; }   // the line keeps a copy, so a plan opens with its prices even without the catalog
-  function snapOf(p) { var s = {}; ['sku', 'sheet', 'path', 'unit', 'sell', 'cost', 'upb', 'box', 'width', 'minLen', 'maxLen', 'species', 'construction', 'finish', 'category', 'hourly', 'pending', 'note', 'pendingName', 'laborPart', 'desc', 'perCoat', 'firstCoatSell', 'firstCoatCost', 'firstCoatLabor', 'addCoatSell', 'addCoatCost'].forEach(function (k) { if (p[k] !== undefined) s[k] = p[k]; }); return s; }
+  function snapOf(p) { var s = {}; ['sku', 'sheet', 'path', 'unit', 'sell', 'cost', 'upb', 'box', 'width', 'minLen', 'maxLen', 'species', 'construction', 'finish', 'category', 'hourly', 'pending', 'note', 'pendingName', 'laborPart', 'desc', 'perCoat', 'bareFirstCoat', 'firstCoatSell', 'firstCoatCost', 'firstCoatLabor', 'addCoatSell', 'addCoatCost'].forEach(function (k) { if (p[k] !== undefined) s[k] = p[k]; }); return s; }
   function isFlooring(p) { return !!p && p.sheet === 'Wood' && p.unit === 'SF'; }
   var SPECIES_HEX = { 'Red oak': '#c28b5c', 'White oak': '#d9c6a3', 'Maple': '#efe1c3', 'Hickory': '#b88a5a', 'Ash': '#d6c19c', 'Walnut': '#6a4630', 'Cherry': '#a3613b',
     'Jatoba (Brazilian cherry)': '#8e402a', 'Pine': '#d8ad6a', 'Douglas fir': '#c98c55', 'Bamboo': '#cfae84', 'Birch': '#e0c79c', 'Beech': '#d3a476', 'Ipe': '#5b3d2a' };
@@ -4285,7 +4285,7 @@
       var coats = Math.max(1, Math.round(+ln.coats || 1)); out.coats = coats;
       if (!(+ln.coats > 0)) out.warn.push('Set the number of coats (1 used)');
       var others = (r.products || []).map(function (l2) { return { l: l2, p: prodOf(l2) }; });
-      var bare = p.addCoatSell === undefined && p.firstCoatSell !== undefined && p.firstCoatSell !== null
+      var bare = p.bareFirstCoat === true && p.firstCoatSell !== undefined && p.firstCoatSell !== null   // only self-sealing finishes (Invisible, Emulsion) go on bare wood; the rest go over a sealer or finish
         && others.some(function (o) { return lineStage(o.l) === 'sanding'; }) && !others.some(function (o) { return o.p && lineStage(o.l) === 'seal'; });
       var f = p.addCoatSell !== undefined ? { s: p.firstCoatSell, c: p.firstCoatCost, l: p.category === 'labor' ? p.firstCoatSell : out.laborU } : bare ? { s: p.firstCoatSell, c: p.firstCoatCost, l: p.firstCoatLabor !== undefined ? p.firstCoatLabor : out.laborU } : { s: p.sell, c: p.cost || 0, l: out.laborU };
       var a = p.addCoatSell !== undefined ? { s: p.addCoatSell, c: p.addCoatCost, l: p.category === 'labor' ? p.addCoatSell : out.laborU } : { s: p.sell, c: p.cost || 0, l: out.laborU };
