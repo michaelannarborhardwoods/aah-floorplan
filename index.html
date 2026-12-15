@@ -5552,7 +5552,10 @@
     return bar;
   }
   function dropProductOnRoom(p, room) {                  // same rules as tapping the product: counts ask how many, hourly asks the hours
+    var ask = p.hourly || p.unit === 'HR' || isCountItem(p) || isFlooring(p);
+    if (ask && selectedId !== room.id) { selSet = []; selectedId = room.id; prodSig = ''; render(); }   // the question shows in the panel of the room it was dropped on
     var res = el('prodResults');
+    if (ask) setTimeout(function () { var q = document.querySelector('.qtyAsk'); if (q && q.scrollIntoView) q.scrollIntoView({ block: 'center', behavior: 'smooth' }); var f = q && q.querySelector('input:not([type=radio]), button.primary'); if (f) f.focus(); }, 30);
     function done() { selectedId = room.id; el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(room); }
     if (p.hourly || p.unit === 'HR') { askHours(res.firstChild || res, p, function (a, c) { addLine(room, p, { quiet: true, lo: a, hi: c }); done(); }); return; }
     if (isCountItem(p)) { askQty(res.firstChild || res, p, function (n) { addLine(room, p, { quiet: true, qty: n, manual: true }); done(); }); return; }
