@@ -5638,7 +5638,8 @@
     var type = sel([['labor', 'Labor'], ['material', 'Material'], ['both', 'Material + Labor'], ['freight', 'Delivery, freight & fees']]); fld('Product type', type);
     var unit = sel([['SF', 'sq ft'], ['LF', 'lin ft'], ['EA', 'each (count)'], ['HR', 'hour'], ['SY', 'sq yd']]); fld('Unit', unit);
     var wt = sel([['', 'Pick the work type']].concat(stageOrder.map(function (k) { return [k, STAGE_NAME[k]]; }))); var wtRow = fld('Work type', wt);
-    var groups = {}; CAT.forEach(function (p) { if (p.materialGroup) groups[p.materialGroup] = 1; }); var mg = sel([['', 'Pick a material group']].concat(Object.keys(groups).sort().map(function (g) { return [g, g]; }))); var mgRow = fld('Material group', mg);
+    var MG_STAGE = { adhesive: 'adhesive', underlay: 'prep', transitions: 'transitions', stairs: 'stairs', trim: 'trim', finish: 'finish', protection: 'cleanup' };   // the tool files a material by the work step it belongs to
+    var mg = sel([['', 'Pick a material group']].concat(MAT_DEFS.filter(function (d) { return d[0] !== 'flooring'; }).map(function (d) { return [d[0], d[1]]; }))); var mgRow = fld('Material group', mg);
     var sell = num('0.00'); fld('Sell price $', sell); var cost = num('0.00'); fld('Our cost $', cost); var lp = num('0.00'); var lpRow = fld('Labor part $', lp);
     var isFl = mk('input', { type: 'checkbox' }), flRow = mk('label', { 'class': 'chk', style: 'font-weight:400' }); flRow.appendChild(isFl); flRow.appendChild(document.createTextNode(' Flooring (gets waste, boxes and the repair options)')); bx.appendChild(flRow);
     var flBox = mk('div', { style: 'display:flex;flex-direction:column;gap:6px' }); bx.appendChild(flBox);
@@ -5650,7 +5651,7 @@
     var msg = mk('div', { 'class': 'caption' }); bx.appendChild(msg);
     var br = mk('div', { 'class': 'row', style: 'gap:6px' }), ok = mk('button', { 'class': 'primary' }), no = mk('button'); ok.textContent = 'Save and add'; no.textContent = 'Cancel'; br.appendChild(ok); br.appendChild(no); bx.appendChild(br);
     function upd() {
-      var t = type.value; wtRow.style.display = t === 'labor' || t === 'both' ? '' : 'none'; mgRow.style.display = t === 'material' || t === 'both' ? '' : 'none'; lpRow.style.display = t === 'both' ? '' : 'none';
+      var t = type.value; wtRow.style.display = t === 'labor' || t === 'both' ? '' : 'none'; mgRow.style.display = t === 'material' && !isFl.checked ? '' : 'none'; lpRow.style.display = t === 'both' ? '' : 'none';
       var canFl = t === 'material' && unit.value === 'SF'; flRow.style.display = canFl ? '' : 'none'; if (!canFl) isFl.checked = false; flBox.style.display = isFl.checked ? '' : 'none';
     }
     [type, unit, isFl].forEach(function (x) { x.addEventListener('change', upd); }); upd();
@@ -5664,7 +5665,7 @@
       var p = { sku: nm, unit: unit.value, category: t, sell: sv, cost: cv, sheet: unit.value === 'EA' ? 'Count' : unit.value === 'LF' ? 'Linear' : 'General', path: 'Added in the floor tool', pending: true, madeHere: true, note: 'made in the floor tool', added: new Date().toISOString().slice(0, 10) };
       if (unit.value === 'HR') p.hourly = true;
       if (wt.value && (t === 'labor' || t === 'both')) { p.stage = wt.value; p.workType = STAGE_NAME[wt.value]; }
-      if (mg.value && (t === 'material' || t === 'both')) p.materialGroup = mg.value;
+      if (t === 'material' && !isFl.checked) { if (!mg.value) { msg.textContent = 'Pick the material group.'; mg.focus(); return; } p.materialGroup = (MAT_DEFS.filter(function (d) { return d[0] === mg.value; })[0] || [0, mg.value])[1]; if (MG_STAGE[mg.value]) p.stage = MG_STAGE[mg.value]; }
       if (t === 'both') { var lv = parseFloat(lp.value); if (!(lv >= 0) || lv > sv) { msg.textContent = 'Set the labor part (no more than the sell price).'; lp.focus(); return; } p.laborPart = lv; }
       if (t === 'freight') p.taxable = false;
       if (isFl.checked) {
