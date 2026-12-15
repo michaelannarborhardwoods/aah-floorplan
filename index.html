@@ -336,6 +336,7 @@
   .groupBanner { font-size: 13px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
   .qtyAsk { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 8px; border: 2px solid var(--accent); background: var(--card); }
   .qtyAsk label { font-weight: 700; font-size: 13px; } .qtyAsk input { width: 70px; }
+  .qaBox { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); } .qaBox > label { font-weight: 700; font-size: 13px; }
   .jobList { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
   .jobRow { background: color-mix(in srgb, var(--rc) 14%, transparent); border-left: 3px solid var(--rc); border-radius: 6px; padding: 4px 6px; }
   .jobRow .pName { font-size: 13px; font-weight: 600; }
@@ -2304,6 +2305,9 @@
 
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     if (isActive || (isSel && !drag)) {                  // wall lengths, only for the room being worked on
+      var wsp = pts.map(toScreen), wx0 = Infinity, wx1 = -Infinity, wy0 = Infinity, wy1 = -Infinity;
+      wsp.forEach(function (q) { wx0 = Math.min(wx0, q.x); wx1 = Math.max(wx1, q.x); wy0 = Math.min(wy0, q.y); wy1 = Math.max(wy1, q.y); });
+      var roomSmall = r.closed && Math.min(wx1 - wx0, wy1 - wy0) < 90, wcs = toScreen(centroid(pts));
       for (var k = 0; k < list.length; k++) {
         var s0 = toScreen(pts[k]), s1 = toScreen(pts[k + 1]);
         ctx.font = (list[k].implied ? 'italic ' : '') + '12px system-ui, sans-serif';
@@ -2311,15 +2315,24 @@
         var wx = s1.x - s0.x, wy = s1.y - s0.y, wl = Math.hypot(wx, wy) || 1;
         if (list[k].curved) { var lm = toScreen(edgeGeom(pts[k], pts[k + 1], list[k].bulge).pt(0.5)); s0 = { x: lm.x - wx / 2, y: lm.y - wy / 2 }; s1 = { x: lm.x + wx / 2, y: lm.y + wy / 2 }; }
         var nx = -wy / wl, ny = wx / wl;                 // unit vector to the right of the wall, in screen space
-        var off = 5 + Math.abs(nx) * tw / 2 + Math.abs(ny) * 7;
-        ctx.fillStyle = C.muted; ctx.fillText(txt, (s0.x + s1.x) / 2 + nx * off, (s0.y + s1.y) / 2 + ny * off);
+        var off = 5 + Math.abs(nx) * tw / 2 + Math.abs(ny) * 7, mx0 = (s0.x + s1.x) / 2, my0 = (s0.y + s1.y) / 2;
+        var tight = wl < tw + 10;                        // the length does not fit along this wall
+        if (r.closed && (roomSmall || tight)) {          // small room or short wall: the length goes outside the room
+          if (nx * (wcs.x - mx0) + ny * (wcs.y - my0) > 0) { nx = -nx; ny = -ny; }
+          if (tight) {                                   // and when it cannot sit along the wall, a short line ties it to the wall
+            off += 16; var lx = mx0 + nx * off, ly = my0 + ny * off;
+            ctx.save(); ctx.strokeStyle = C.muted; ctx.globalAlpha = 0.7; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(mx0 + nx * 3, my0 + ny * 3); ctx.lineTo(lx - nx * (Math.abs(nx) * tw / 2 + Math.abs(ny) * 7), ly - ny * (Math.abs(nx) * tw / 2 + Math.abs(ny) * 7)); ctx.stroke(); ctx.restore();
+          }
+        }
+        ctx.fillStyle = C.muted; ctx.fillText(txt, mx0 + nx * off, my0 + ny * off);
       }
     }
     if (list.length >= 2) {                              // name and area in the middle of the room, if it is big enough on screen
       var sp = pts.map(toScreen), x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
       sp.forEach(function (q) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); });
       var small = Math.min(x1 - x0, y1 - y0);
-      if (small >= 36) {
+      if (small < 68 && r.closed && pts.length >= 3) roomCallout(ctx, r, pts, { x0: x0, x1: x1, y0: y0, y1: y1 }, C);   // too small for its labels: they go outside, tied in with a line
+      else if (small >= 36) {
         var m = measuresOf(r), c = toScreen(centroid(pts)), L = r.layout;
         var glyph = r.closed && L && L.angle !== null && small >= 90, dy = glyph ? 18 : 0;
         if (glyph) {                                     // direction marker at the room centre
@@ -2489,6 +2502,25 @@
     return best;
   }
 
+  function roomCallout(ctx, r, pts, bb, C) {             // name, sq ft and size beside a small room, with a line to its center
+    var m = measuresOf(r), c = toScreen(centroid(pts)), lines = [r.name, m.area.toFixed(1) + ' sq ft'], dt = roomDimsText(pts); if (dt) lines.push(dt);
+    ctx.save(); ctx.font = '600 13px system-ui, sans-serif'; var w = ctx.measureText(lines[0]).width + 20; ctx.font = '12px system-ui, sans-serif';
+    lines.slice(1).forEach(function (t) { w = Math.max(w, ctx.measureText(t).width); }); w += 14; var h = lines.length * 15 + 8, gap = 26;
+    var cands = [{ x: bb.x1 + gap + 14, y: c.y - h / 2 }, { x: c.x - w / 2, y: bb.y1 + gap }, { x: bb.x0 - gap - 14 - w, y: c.y - h / 2 }, { x: c.x - w / 2, y: bb.y0 - gap - h }];
+    var cvw = ctx.canvas.clientWidth || ctx.canvas.width, cvh = ctx.canvas.clientHeight || ctx.canvas.height;
+    var others = rooms.filter(function (q) { return q !== r && q.closed; });
+    function clear(b) { if (b.x < 4 || b.y < 4 || b.x + w > cvw - 4 || b.y + h > cvh - 4) return false; var pts4 = [{ x: b.x, y: b.y }, { x: b.x + w, y: b.y }, { x: b.x, y: b.y + h }, { x: b.x + w, y: b.y + h }, { x: b.x + w / 2, y: b.y + h / 2 }];
+      return !pts4.some(function (sp) { var pp = toPlan(sp); return others.some(function (q) { return pointInPoly(pp, outlinePoints(q)); }); }); }
+    var b = cands.filter(clear)[0] || cands[0];
+    var ex = Math.max(b.x, Math.min(c.x, b.x + w)), ey = Math.max(b.y, Math.min(c.y, b.y + h));   // nearest point of the label box
+    ctx.strokeStyle = C.muted; ctx.lineWidth = 1; ctx.globalAlpha = 0.8; ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(ex, ey); ctx.stroke();
+    ctx.globalAlpha = 1; ctx.fillStyle = C.muted; ctx.beginPath(); ctx.arc(c.x, c.y, 2.5, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 0.92; ctx.fillStyle = C.card; ctx.fillRect(b.x, b.y, w, h); ctx.globalAlpha = 1; ctx.strokeStyle = r.color || C.muted; ctx.strokeRect(b.x + 0.5, b.y + 0.5, w - 1, h - 1);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    lines.forEach(function (t, i) { ctx.font = i ? '12px system-ui, sans-serif' : '600 13px system-ui, sans-serif'; ctx.fillStyle = i ? C.muted : C.text; ctx.fillText(t, b.x + 7 + (i ? 0 : 0), b.y + 11 + i * 15); });
+    ctx.restore();
+    drawScopeBadge(ctx, r, b.x + w - 12, b.y + 11, C);
+  }
   function roomDimsText(pts) {                           // overall width × length of a room, along its own longest wall (so a rotated room reads right)
     if (!pts || pts.length < 3) return '';
     var best = 0, ang = 0;
@@ -5935,7 +5967,44 @@
     });
     wrap.appendChild(t); return wrap;
   }
+  function renderQuickAdd() {                            // add a product to any room (any level) or the whole job, right from the estimate
+    var box = el('qAdd'); if (!box) return;
+    if (!box.firstChild) {
+      box.className = 'qaBox'; box.style.marginBottom = '10px';
+      box.appendChild(mk('label', {}, 'Quick add a product'));
+      var row = mk('div', { 'class': 'row', style: 'gap:6px;flex-wrap:nowrap' }), sel = mk('select', { id: 'qaRoom', 'aria-label': 'Add to' }), inp = mk('input', { id: 'qaSearch', type: 'text', autocomplete: 'off', placeholder: 'Search the catalog', style: 'flex:1;min-width:0' });
+      row.appendChild(sel); row.appendChild(inp); box.appendChild(row);
+      var res = mk('div', { id: 'qaRes', style: 'display:flex;flex-direction:column;gap:2px;max-height:260px;overflow:auto' }); box.appendChild(res);
+      box.appendChild(mk('div', { 'class': 'caption', id: 'qaMsg' }));
+      inp.addEventListener('input', qaSearch);
+    }
+    var sel2 = el('qaRoom'), keep = sel2.value; sel2.textContent = '';
+    var oj = mk('option', { value: 'job' }); oj.textContent = 'Whole job'; sel2.appendChild(oj);
+    allRoomsAllLevels().forEach(function (x) { var o = mk('option', { value: x.lv.id + ':' + x.r.id }); o.textContent = (levels.length > 1 ? x.lv.name + ': ' : '') + x.r.name; sel2.appendChild(o); });
+    if ([].some.call(sel2.options, function (o) { return o.value === keep; })) sel2.value = keep; else if (sel2.options.length > 1) sel2.selectedIndex = 1;
+  }
+  function qaSearch() {
+    var res = el('qaRes'), q = el('qaSearch').value.trim().toLowerCase(); res.textContent = '';
+    if (!q || !CAT.length) return;
+    prodSearchHits(q, PROD_FILTERS.All).slice(0, 12).forEach(function (p) {
+      var b = mk('button', { 'class': 'pHit' }); b.innerHTML = '<span></span><span class="caption"></span>';
+      b.firstChild.textContent = p.pendingName || p.sku; b.lastChild.textContent = money(p.sell) + '/' + ({ SF: 'sq ft', LF: 'lin ft', EA: 'ea', SY: 'sq yd', HR: 'hr' }[p.unit] || p.unit);
+      b.addEventListener('click', function () { qaAdd(p); }); res.appendChild(b);
+    });
+  }
+  function qaAdd(p) {
+    var v = el('qaRoom').value, res = el('qaRes'), at = res.firstChild || res, room = null, lvName = '';
+    if (v !== 'job') allRoomsAllLevels().forEach(function (x) { if (x.lv.id + ':' + x.r.id === v) { room = x.r; lvName = x.lv.name; } });
+    function done(where) { el('qaSearch').value = ''; res.textContent = ''; el('qaMsg').textContent = 'Added ' + (p.pendingName || p.sku) + ' to ' + where + '.'; prodSig = ''; render(); notifyChange(); renderQuote(); }
+    if (v === 'job') { askQty(at, p, function (n) { var ex = jobItems.filter(function (j) { return j.sku === p.sku; })[0]; if (ex) ex.qty += n; else jobItems.push({ sku: p.sku, qty: n }); done('the whole job'); }); return; }
+    if (!room) { el('qaMsg').textContent = 'Pick a room first.'; return; }
+    var where = room.name + (levels.length > 1 ? ' (' + lvName + ')' : '');
+    if (p.hourly || p.unit === 'HR') { askHours(at, p, function (a, c) { addLine(room, p, { quiet: true, lo: a, hi: c }); done(where); }); return; }
+    if (isCountItem(p)) { askQty(at, p, function (n) { addLine(room, p, { quiet: true, qty: n, manual: true }); done(where); }); return; }
+    addLine(room, p, { quiet: true }); done(where);
+  }
   function renderQuote() {
+    renderQuickAdd();
     var host = el('quoteBody'); if (!host) return;
     host.textContent = '';
     if (!CAT.length) { host.appendChild(mk('div', { 'class': 'caption' }, 'No catalog loaded. File → Load product catalog.')); }
@@ -6096,7 +6165,7 @@
       '<label class="row" style="gap:6px">Labor discount <input id="pdfDisc" type="text" autocomplete="off" placeholder="$500 or 10%" style="width:120px"> <input id="pdfDiscWhy" type="text" autocomplete="off" placeholder="Reason (optional)" style="flex:1"></label><span class="caption" id="pdfDiscMsg"></span>' +
       '<label class="row" style="gap:6px">Material discount <input id="pdfMatDisc" type="text" autocomplete="off" placeholder="$200 or 5%" style="width:120px"> <span class="caption">lowers the sales tax on the discounted material</span></label><span class="caption" id="pdfMatDiscMsg"></span>' +
       '<span class="caption">Tax is on material lines only (not labor, labor and materials, or freight). The PDF is laid out like a Measure Square estimate: attach it to the estimate in Hardwood Hub and it reads the lines and totals.</span>');
-    put('quote', [qh, qp, mk('div', { id: 'quoteBody' })]);
+    put('quote', [qh, mk('div', { id: 'qAdd' }), qp, mk('div', { id: 'quoteBody' })]);
     el('panel-quote').classList.add('wide');
     put('templates', [mk('div', { id: 'tplBody' })]); el('panel-templates').classList.add('wide');
     put('job', [mk('div', { id: 'jobBody' })]);
