@@ -4371,6 +4371,10 @@
     });
     var jobLines = jobItems.map(function (j) { var p = CATMAP[j.sku]; return p ? { ln: { sku: j.sku, qty: j.qty, manual: true, part: 'room', stage: null, job: true }, c: { p: p, qty: j.qty, net: j.qty, waste: 0, hourly: false, lo: 0, hi: 0, amount: j.qty * p.sell, amountHi: j.qty * p.sell, price: p.sell, costU: p.cost || 0, laborU: p.category === 'labor' ? p.sell : p.category === 'both' ? (+p.laborPart || 0) : 0, warn: [] } } : null; }).filter(Boolean);
     Q.autoFreight = autoFreight(Q.floors);              // freight a flooring product brings with it (set on its product page)
+    var SAMPLE_SKU = 'Stain samples on floor, set of 3', STAIN_SKUS = ['Stain Duraseal colors'];   // stain anywhere on the job adds one samples line to the whole job
+    var sp = CATMAP[SAMPLE_SKU];
+    if (sp && Q.lines.some(function (l) { return STAIN_SKUS.indexOf(l.sku) >= 0; }) && !jobItems.some(function (j) { return j.sku === SAMPLE_SKU; }))
+      jobLines.push({ ln: { sku: SAMPLE_SKU, qty: 1, manual: true, part: 'room', stage: null, job: true, auto: 'Stain on this job' }, c: { p: sp, qty: 1, net: 1, waste: 0, hourly: false, lo: 0, hi: 0, amount: sp.sell, amountHi: sp.sell, price: sp.sell, costU: sp.cost || 0, laborU: sp.category === 'labor' ? sp.sell : 0, warn: [] } });
     Q.autoFreight.forEach(function (a) { var p = a.p; jobLines.push({ ln: { sku: p.sku, qty: a.qty, manual: true, part: 'room', stage: null, job: true, auto: a.why }, c: { p: p, qty: a.qty, net: a.qty, waste: 0, hourly: false, lo: 0, hi: 0, amount: a.qty * p.sell, amountHi: a.qty * p.sell, price: p.sell, costU: p.cost || 0, laborU: 0, warn: [] } }); });
     if (jobLines.length) {                               // whole-job items: their own heading, listed after the rooms
       var JR = { name: 'Whole job', color: '#8a8a84', lines: jobLines, total: 0, floor: 0, hourLo: 0, hourHi: 0, area: 0, warns: [] };
