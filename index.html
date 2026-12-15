@@ -20,6 +20,13 @@
   main { max-width: 1120px; margin: 0 auto; padding: 20px 16px 48px; }
   #planRow { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 12px; align-items: start; }
   #planRow canvas { height: 560px; }
+  #levelQuick { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); display: flex; justify-content: center; flex-wrap: wrap; gap: 4px; max-width: 60%; z-index: 4; pointer-events: none; }
+  #levelQuick button { pointer-events: auto; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--card, #fff); border: 1px solid var(--line); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+  #levelQuick button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  #levelQuick button.dropHover { outline: 2px dashed var(--accent); outline-offset: 2px; }
+  .roomHead[draggable="true"], .pLine[draggable="true"] { cursor: grab; }
+  .roomTools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 2px; }
+  .roomTools button, .roomTools select { font-size: 12px; padding: 3px 8px; }
   #measureDock { position: sticky; top: 8px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   #measureDock .card { border: 0; padding: 0; margin: 0; background: transparent; }
   #measureDock .controls { grid-template-columns: minmax(0, 1fr); gap: 10px; }
@@ -1876,6 +1883,26 @@
     add.addEventListener('click', addLevel); tabs.appendChild(add);
     if (document.activeElement !== el('levelName')) el('levelName').value = curLevel.name;
     el('levelRemove').disabled = levels.length < 2;
+    renderLevelQuick();
+  }
+  var levelHoverT = null;
+  function renderLevelQuick() {                          // level chips on the plan itself: one tap to swap levels; hold a drag over one to jump there
+    var q = el('levelQuick'); if (!q) return;
+    var sig = levels.map(function (lv) { return lv.id + ':' + lv.name + ':' + (lv === curLevel); }).join('|');
+    if (q.getAttribute('data-sig') === sig) return; q.setAttribute('data-sig', sig); q.textContent = '';
+    if (levels.length < 2) return;
+    levels.forEach(function (lv) {
+      var b = mk('button'); b.textContent = lv.name || '(unnamed)'; b.classList.toggle('on', lv === curLevel);
+      b.title = 'Show ' + (lv.name || 'this level') + '. While dragging a product, hold it here to switch levels.';
+      b.addEventListener('click', function () { switchLevel(lv); });
+      b.addEventListener('dragover', function (e) {
+        if (!dragSku && !dragLine) return; e.preventDefault(); b.classList.add('dropHover');
+        if (lv !== curLevel && !levelHoverT) levelHoverT = setTimeout(function () { levelHoverT = null; switchLevel(lv); }, 450);
+      });
+      b.addEventListener('dragleave', function () { b.classList.remove('dropHover'); if (levelHoverT) { clearTimeout(levelHoverT); levelHoverT = null; } });
+      b.addEventListener('drop', function (e) { e.preventDefault(); b.classList.remove('dropHover'); });
+      q.appendChild(b);
+    });
   }
   function renderProject() {
     var host = el('projTotals'); host.textContent = '';
@@ -3089,7 +3116,7 @@
   }
   function fin(v) { return typeof v === 'number' && isFinite(v); }
   function pointOk(q) { return q && fin(q.x) && fin(q.y); }
-  var EST_FIELDS = { customer: 'pdfCust', address: 'pdfAddr', phone: 'pdfPhone', email: 'pdfEmail', estimate_name: 'pdfName', tax_pct: 'pdfTax', labor_discount: 'pdfDisc', discount_reason: 'pdfDiscWhy' };
+  var EST_FIELDS = { customer: 'pdfCust', address: 'pdfAddr', phone: 'pdfPhone', email: 'pdfEmail', estimate_name: 'pdfName', tax_pct: 'pdfTax', labor_discount: 'pdfDisc', material_discount: 'pdfMatDisc', discount_reason: 'pdfDiscWhy' };
   function estInfo() { var o = {}; Object.keys(EST_FIELDS).forEach(function (k) { var e = el(EST_FIELDS[k]); o[k] = e ? e.value : ''; }); return o; }
   function setEstInfo(o) {                              // fills the PDF / estimate fields from a saved plan (older files have none)
     Object.keys(EST_FIELDS).forEach(function (k) { var e = el(EST_FIELDS[k]); if (!e) return; var v = o && o[k] != null ? String(o[k]).slice(0, 300) : (k === 'tax_pct' ? e.defaultValue || '6' : ''); e.value = v; });
@@ -4974,6 +5001,11 @@
       } else { q.textContent = ''; a.textContent = '?'; line.classList.add('warn'); }
       line.appendChild(nm); line.appendChild(q); line.appendChild(a);
       line.addEventListener('click', function () { if (prodOpen[id]) delete prodOpen[id]; else prodOpen[id] = 1; prodSig = ''; render(); });
+      if (p && !swapLine) {                              // drag this line onto another room on the plan to add it there too
+        line.draggable = true; line.title = 'Tap to change, swap or remove. Drag onto another room on the plan to add it there too.';
+        line.addEventListener('dragstart', function (e) { dragLine = { room: r, lines: [ln] }; try { e.dataTransfer.setData('text/plain', 'line'); e.dataTransfer.effectAllowed = 'copy'; } catch (err) { /* older browser */ } });
+        line.addEventListener('dragend', endDrag);
+      }
       row.appendChild(line);
       if (open && p) { try { row.appendChild(lineDetail(r, ln, i, c)); } catch (err) { row.appendChild(mk('div', { 'class': 'pWarn' })).textContent = 'Could not open this line\'s settings.'; } }   // a fault in one line never hides the room's list
       if (open && !p) { var dd = mk('div', { 'class': 'pDet' }); var rm = mk('button'); rm.textContent = 'Remove'; rm.addEventListener('click', function () { r.products.splice(i, 1); prodSig = ''; render(); notifyChange(); }); dd.appendChild(rm); row.appendChild(dd); }
@@ -5048,7 +5080,7 @@
       var blk = mk('div', { 'class': 'roomBlock' }); blk.style.setProperty('--rc', rr.color || '');
       var hd = mk('div', { 'class': 'roomHead' }, '<span class="rDot"></span><span class="rName"></span><span class="rArea"></span><span class="rTot"></span>');
       hd.querySelector('.rName').textContent = rr.name; hd.querySelector('.rArea').textContent = measuresOf(rr).area.toFixed(1) + ' sq ft';
-      blk.appendChild(hd);
+      blk.appendChild(hd); if ((rr.products || []).length) roomHeadDrag(hd, rr);
       var t = (rr.products || []).length ? roomLines(rr, blk) : 0;
       if (!(rr.products || []).length) blk.appendChild(mk('div', { 'class': 'caption' }, 'No products yet.'));
       hd.querySelector('.rTot').textContent = money(t); all += t;
@@ -5066,7 +5098,7 @@
     var box = el('prodList'); if (!box) return;
     var G = groupRooms(); if (G && G.length > 1) { G.forEach(syncLinks); renderGroupProducts(G); return; }
     syncLinks(r);
-    var sig = r.id + '|' + JSON.stringify(jobItems) + JSON.stringify(jobOpen) + JSON.stringify(r.products || [], function (k, v) { return k === 'snap' ? undefined : v; }) + '|' + CAT.length + '|' + measuresOf(r).area.toFixed(2) + '|' + JSON.stringify(r.layout) + '|' + trimOf(r).toFixed(2) + '|' + JSON.stringify(prodOpen) + '|' + (swapLine ? lineId(swapLine) : '') + '|' + JSON.stringify(r.openings || []) + r.trans + '|' + r.vents + '|' + stageOrder.join(',');
+    var sig = r.id + '|' + JSON.stringify(jobItems) + JSON.stringify(jobOpen) + JSON.stringify(r.products || [], function (k, v) { return k === 'snap' ? undefined : v; }) + '|' + CAT.length + '|' + measuresOf(r).area.toFixed(2) + '|' + JSON.stringify(r.layout) + '|' + allRoomsAllLevels().map(function (x) { return x.r.id + x.r.name; }).join(',') + '|' + trimOf(r).toFixed(2) + '|' + JSON.stringify(prodOpen) + '|' + (swapLine ? lineId(swapLine) : '') + '|' + JSON.stringify(r.openings || []) + r.trans + '|' + r.vents + '|' + stageOrder.join(',');
     if (box.contains(document.activeElement) && sig.split('|')[0] === prodSig.split('|')[0]) return;
     if (sig === prodSig) return; prodSig = sig;
     box.textContent = ''; box.style.setProperty('--rc', r.color || '');
@@ -5074,6 +5106,7 @@
     var rblk = mk('div', { 'class': 'roomBlock' }); rblk.style.setProperty('--rc', r.color || '');
     var rhd = mk('div', { 'class': 'roomHead' }, '<span class="rDot"></span><span class="rName"></span><span class="rArea"></span><span class="rTot"></span>');
     rhd.querySelector('.rName').textContent = r.name; rhd.querySelector('.rArea').textContent = measuresOf(r).area.toFixed(1) + ' sq ft'; rblk.appendChild(rhd); box.appendChild(rblk);
+    if ((r.products || []).length) { roomHeadDrag(rhd, r); rblk.appendChild(roomTools(r)); }
     var tot = roomLines(r, rblk); rhd.querySelector('.rTot').textContent = money(tot); el('addHead').textContent = 'Add to this room';
     if (!(r.products || []).length) box.appendChild(mk('div', { 'class': 'caption' }, CAT.length ? 'No products yet. Search or pick a template above.' : 'Load the product catalog first: File → Load product catalog.'));
     else box.appendChild(mk('div', { 'class': 'caption' }, '<b>Room total ' + money(tot) + '</b> · hourly allowances at the hours included, flooring before box rounding. Tap a product to change its amount, swap it or remove it.'));
@@ -5356,6 +5389,69 @@
   }
   var prodBrowse = false, tplOpen = false;              // the catalog list shows while typing a search (or same-kind products during a swap); the Templates box opens the template list
   var dragSku = null, dropRoomId = null;                 // a product being dragged from the side panel, and the room it is over
+  var dragLine = null;                                   // lines being dragged from a room's list: { room, lines }
+  function endDrag() { dragSku = null; dragLine = null; dropRoomId = null; if (levelHoverT) { clearTimeout(levelHoverT); levelHoverT = null; } render(); }
+  function roomHeadDrag(hd, r) {                         // drag the room's name bar onto another room: all of its products go there too
+    hd.draggable = true; hd.title = 'Drag onto another room on the plan to add all of ' + r.name + '\'s products there';
+    hd.addEventListener('dragstart', function (e) { dragLine = { room: r, lines: (r.products || []).slice(), whole: true }; try { e.dataTransfer.setData('text/plain', 'room'); e.dataTransfer.effectAllowed = 'copy'; } catch (err) { /* older browser */ } });
+    hd.addEventListener('dragend', endDrag);
+  }
+  function allRoomsAllLevels() { var out = []; levels.forEach(function (lv) { levelRooms(lv).forEach(function (q) { if (q.closed) out.push({ lv: lv, r: q }); }); }); return out; }
+  function copyLineTo(src, ln, to, extra) {              // the same product, settings and stage; part and links fit the new room
+    var c = JSON.parse(JSON.stringify(ln)); delete c.link;
+    var pat = borderInfo(to) || isPattern((to.layout || {}).type), p = prodOf(ln);
+    if (!pat) c.part = 'room'; else if ((c.part || 'room') === 'room' && p && (p.unit === 'SF' || p.unit === 'SY')) c.part = 'field';
+    if (isInstallSku(c.sku) && !(to.products || []).some(function (x) { return x.link === 'install'; })) c.link = 'install';
+    if (p && p.sku === INSTALL_SKUS.pattern && !(to.products || []).some(function (x) { return x.link === 'pattern'; })) c.link = 'pattern';
+    if (extra) Object.keys(extra).forEach(function (k) { c[k] = extra[k]; });
+    to.products = to.products || []; to.products.push(c);
+  }
+  function copyLinesTo(from, lines, to, after, whole) {         // one line: counts ask how many and hourly asks the hours, like adding it fresh; a whole room copies as it is
+    if (to === from) { bgNote = { text: 'Drop it on a different room to add it there.' }; render(); return; }
+    var had = lines.filter(function (x) { return (to.products || []).some(function (y) { return y.sku === x.sku; }); });   // never doubles a product the room already has
+    lines = lines.filter(function (x) { return had.indexOf(x) < 0; });
+    var hadTxt = had.length ? ' ' + to.name + ' already had ' + had.map(function (x) { return x.sku; }).join(', ') + '.' : '';
+    if (!lines.length) { bgNote = { text: to.name + ' already has ' + had.map(function (x) { return x.sku; }).join(', ') + '. Change it there.' }; render(); return; }
+    function done(msg) { selectedId = to.id; prodSig = ''; bgNote = { text: msg }; render(); notifyChange(); }
+    if (lines.length === 1 && !whole) {
+      var ln = lines[0], p = prodOf(ln), res = after || el('prodResults');
+      if (p && (p.hourly || p.unit === 'HR')) { askHours(res.firstChild || res, p, function (a, c) { copyLineTo(from, ln, to, { lo: a, hi: c }); done('Added ' + p.sku + ' to ' + to.name + '.'); }); return; }
+      if (p && isCountItem(p) && ln.manual) { askQty(res.firstChild || res, p, function (n) { copyLineTo(from, ln, to, { qty: n, manual: true }); done('Added ' + p.sku + ' to ' + to.name + '.'); }); return; }
+      copyLineTo(from, ln, to); done('Added ' + (p ? p.sku : ln.sku) + ' to ' + to.name + '.' + hadTxt); return;
+    }
+    lines.forEach(function (x) { copyLineTo(from, x, to); });
+    done('Added ' + lines.length + ' products from ' + from.name + ' to ' + to.name + '. Check counts and hours: they were copied as they were.' + hadTxt);
+  }
+  function roomTools(r) {                                // under the room's name: copy everything to another room (any level), or keep it as a template
+    var bar = mk('div', { 'class': 'roomTools' });
+    var sel = mk('select', { 'aria-label': 'Copy all products to another room' }), o0 = mk('option', { value: '' }); o0.textContent = 'Copy all to room…'; sel.appendChild(o0);
+    var list = allRoomsAllLevels().filter(function (x) { return x.r !== r; });
+    list.forEach(function (x, i) { var o = mk('option', { value: String(i) }); o.textContent = (levels.length > 1 ? x.lv.name + ': ' : '') + x.r.name; sel.appendChild(o); });
+    sel.disabled = !list.length;
+    sel.addEventListener('change', function () { var x = list[+sel.value]; if (!x) return; x.r.products = x.r.products || [];
+      var lines = (r.products || []).filter(function (ln) { return !x.r.products.some(function (y) { return y.sku === ln.sku; }); }), skip = (r.products || []).length - lines.length;
+      lines.forEach(function (ln) { copyLineTo(r, ln, x.r); }); prodSig = ''; bgNote = { text: 'Added ' + lines.length + ' products from ' + r.name + ' to ' + x.r.name + (x.lv !== curLevel ? ' (' + x.lv.name + ')' : '') + '. Check counts and hours.' + (skip ? ' ' + skip + ' it already had were left as they were.' : '') }; render(); notifyChange(); });
+    var tb = mk('button'); tb.textContent = 'Save as template';
+    tb.addEventListener('click', function () {
+      var old = bar.querySelector('.qtyAsk'); if (old) { old.remove(); return; }
+      var bx = mk('div', { 'class': 'qtyAsk' }), inp = mk('input', { type: 'text', 'aria-label': 'Template name' }), ok = mk('button', { 'class': 'primary' }), no = mk('button');
+      inp.value = r.name; ok.textContent = 'Save'; no.textContent = 'Cancel';
+      function go() {
+        var nm = inp.value.trim(); if (!nm) { inp.focus(); return; }
+        var items = (r.products || []).map(function (ln) { var it = { sku: ln.sku, swap: false }; if (+ln.coats > 0) it.coats = +ln.coats; return it; });
+        var T = TPL.templates.filter(function (t) { return t.name.toLowerCase() === nm.toLowerCase(); })[0];
+        if (T) T.items = items; else TPL.templates.push({ id: 't' + Date.now(), name: nm, tier: '', phrases: [], items: items });
+        tplSave(); bx.remove(); bgNote = { text: (T ? 'Updated' : 'Saved') + ' template "' + nm + '" (' + items.length + ' products). Pick it under Templates in any room; edit it in the Templates tab.' }; render();
+      }
+      ok.addEventListener('click', go); no.addEventListener('click', function () { bx.remove(); });
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(); } else if (e.key === 'Escape') { e.stopPropagation(); bx.remove(); } });
+      var lab = mk('label'); lab.textContent = 'Template name (same name replaces it)';
+      var row = mk('div', { 'class': 'row', style: 'gap:6px;flex-wrap:nowrap' }); row.appendChild(inp); row.appendChild(ok); row.appendChild(no);
+      bx.appendChild(lab); bx.appendChild(row); bar.appendChild(bx); setTimeout(function () { inp.focus(); inp.select(); }, 0);
+    });
+    bar.appendChild(sel); bar.appendChild(tb);
+    return bar;
+  }
   function dropProductOnRoom(p, room) {                  // same rules as tapping the product: counts ask how many, hourly asks the hours
     var res = el('prodResults');
     function done() { selectedId = room.id; el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(room); }
@@ -5366,12 +5462,14 @@
   (function wirePlanDrop() {
     var cv = el('plan'); if (!cv) return;
     cv.addEventListener('dragover', function (e) {
-      if (!dragSku) return; e.preventDefault(); try { e.dataTransfer.dropEffect = 'copy'; } catch (err) { /* fine */ }
+      if (!dragSku && !dragLine) return; e.preventDefault(); try { e.dataTransfer.dropEffect = 'copy'; } catch (err) { /* fine */ }
       var room = hitRoom(evPos(e)), id = room ? room.id : null; if (id !== dropRoomId) { dropRoomId = id; render(); }
     });
     cv.addEventListener('dragleave', function () { if (dropRoomId !== null) { dropRoomId = null; render(); } });
     cv.addEventListener('drop', function (e) {
-      e.preventDefault(); var sku = dragSku; try { sku = e.dataTransfer.getData('text/plain') || sku; } catch (err) { /* use dragSku */ }
+      e.preventDefault();
+      if (dragLine) { var DL = dragLine, to = hitRoom(evPos(e)); dragLine = null; dropRoomId = null; if (!to) { bgNote = { text: 'Drop it inside a room to add it there.' }; render(); return; } copyLinesTo(DL.room, DL.lines, to, null, DL.whole); return; }
+      var sku = dragSku; try { sku = e.dataTransfer.getData('text/plain') || sku; } catch (err) { /* use dragSku */ }
       dragSku = null; dropRoomId = null;
       var p = CATMAP[sku], room = hitRoom(evPos(e));
       if (!p) { render(); return; }
@@ -5409,7 +5507,7 @@
       if (!swapLine) {                                   // drag onto a room on the plan to add it there
         b.draggable = true; b.title = 'Tap to add to the selected room, or drag onto any room on the plan';
         b.addEventListener('dragstart', function (e) { dragSku = p.sku; try { e.dataTransfer.setData('text/plain', p.sku); e.dataTransfer.effectAllowed = 'copy'; } catch (err) { /* older browser */ } });
-        b.addEventListener('dragend', function () { dragSku = null; dropRoomId = null; render(); });
+        b.addEventListener('dragend', endDrag);
       }
       b.addEventListener('click', function () { if (!swapLine && (p.hourly || p.unit === 'HR')) { askHours(res, p, function (a, c) { var G2 = groupRooms(), tg = G2 && G2.length > 1 ? G2 : [r]; tg.forEach(function (q) { addLine(q, p, { quiet: true, lo: a, hi: c }); }); el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(r); }); return; } if (!swapLine && isCountItem(p)) { askQty(res, p, function (n) { var G2 = groupRooms(), tg = G2 && G2.length > 1 ? G2 : [r]; tg.forEach(function (q) { addLine(q, p, { quiet: true, qty: n, manual: true }); }); el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(r); }); return; } var G = groupRooms(); if (swapLine) { var own = (G || [r]).filter(function (q) { return (q.products || []).indexOf(swapLine) >= 0; })[0] || r; addLine(own, p); } else if (G && G.length > 1) { G.forEach(function (q) { if (!(q.products || []).some(function (ln) { return ln.sku === p.sku; })) addLine(q, p, { quiet: true }); }); prodSig = ''; render(); notifyChange(); } else addLine(r, p); el('prodSearch').value = ''; prodBrowse = false; renderProdSearch(r); });
       res.appendChild(b);
@@ -5433,6 +5531,22 @@
     var amt = pct ? lab * Math.min(v, 100) / 100 : v; amt = Math.round(Math.min(amt, lab) * 100) / 100;
     if (m) m.textContent = !pct && v > lab ? 'Capped at the labor total, ' + money(lab) + '.' : '';
     return { amt: amt, label: 'Discount' + (pct ? ' ' + (+v.toFixed(2)) + '% of labor' : ' on labor') + (why ? ' (' + why + ')' : ''), pct: pct ? v : null };
+  }
+  function materialDiscount(mat) {                       // material discount: "$200", "200" or "5%"; never more than the material
+    var raw = ((el('pdfMatDisc') || {}).value || '').trim(), m = el('pdfMatDiscMsg');
+    if (!raw) { if (m) m.textContent = ''; return { amt: 0 }; }
+    var pct = /%\s*$/.test(raw), v = parseFloat(raw.replace(/[$,%\s]/g, ''));
+    if (!(v > 0)) { if (m) m.textContent = 'Type a dollar amount like $200 or a percent like 5%.'; return { amt: 0 }; }
+    var amt = pct ? mat * Math.min(v, 100) / 100 : v; amt = Math.round(Math.min(amt, mat) * 100) / 100;
+    if (m) m.textContent = !pct && v > mat ? 'Capped at the material total, ' + money(mat) + '.' : '';
+    return { amt: amt, pct: pct ? v : null };
+  }
+  function allDiscounts(lab, mat) {                      // labor and material discounts as one "Discount" line (the Hub reads one discount); the material part lowers the taxed amount
+    var L = laborDiscount(lab), Mt = materialDiscount(mat), why = ((el('pdfDiscWhy') || {}).value || '').trim(), parts = [];
+    if (L.amt > 0) parts.push(L.pct ? (+L.pct.toFixed(2)) + '% of labor' : 'labor ' + money(L.amt));
+    if (Mt.amt > 0) parts.push(Mt.pct ? (+Mt.pct.toFixed(2)) + '% of material' : 'material ' + money(Mt.amt));
+    var amt = Math.round((L.amt + Mt.amt) * 100) / 100;
+    return { amt: amt, lab: L.amt, mat: Mt.amt, label: amt > 0 ? 'Discount' + (parts.length ? ': ' + parts.join(', ') : '') + (why ? ' (' + why + ')' : '') : '' };
   }
   // Client-view pictures of each level for the PDF: drawn off screen, with the plan image hidden and nothing selected; everything is put back after.
   function planShots() {
@@ -5499,11 +5613,13 @@
       M.rows.push({ t: 'sub', amount: money(r2(sub)), color: gc, label: isFl ? 'Waste allocation total' : (g.room || 'Room') + ' total', split: isFl ? 'Round-up to whole boxes' : 'Material ' + money(r2(gm)) + '  \u00b7  Labor ' + money(r2(gl)) });
       if (isFl) M.round = r2(sub); else M.sum.push({ name: g.room || 'Room', level: g.level, area: areaOf[g.key] ? areaOf[g.key].toFixed(1) : '', mat: r2(gm), lab: r2(gl), tot: r2(sub), color: gc });
     });
-    mat = r2(mat); lab = r2(lab); grand = r2(grand); var tax = r2(taxBase * taxPct / 100);
+    mat = r2(mat); lab = r2(lab); grand = r2(grand);
+    var DS = allDiscounts(lab, mat);                     // a material discount comes off the taxed material in proportion
+    var tax = r2(Math.max(0, taxBase - (mat > 0 ? DS.mat * taxBase / mat : 0)) * taxPct / 100);
     M.rows.push({ t: 'grand', amount: money(grand) });
     M.rows.push({ t: 'tot', label: 'Material', amount: money(mat) });
     M.rows.push({ t: 'tot', label: 'Labor', amount: money(lab) });
-    var DS = laborDiscount(lab); M.disc = DS; M.mat = mat; M.lab = lab;
+    M.disc = DS; M.mat = mat; M.lab = lab;
     if (DS.amt > 0) M.rows.push({ t: 'tot', label: DS.label, amount: money(DS.amt) });   // printed as a positive amount; the Hub subtracts it
     M.rows.push({ t: 'tot', label: 'Tax ' + taxPct + '%', amount: money(tax) });
     M.rows.push({ t: 'tot', label: 'Total', amount: money(r2(mat + lab - DS.amt + tax)) });
@@ -5581,9 +5697,9 @@
       });
       function plain(label, a, b, c) { var bl = y - 12.5; txt(X.name, bl, label, false, 9); if (a) txtR(X.mat, bl, a, false, 9); if (b) txtR(X.lab, bl, b, false, 9); txtR(X.tot, bl, c, false, 9); line(L, y - 18, R, y - 18, 0.5, 0.85); y -= 18; }
       if (M.round > 0.005) plain('Waste allocation', money(M.round), '', money(M.round));
-      if (M.disc && M.disc.amt > 0) plain(M.disc.label, '', '-' + money(M.disc.amt), '-' + money(M.disc.amt));
+      if (M.disc && M.disc.amt > 0) plain(M.disc.label, M.disc.mat > 0 ? '-' + money(M.disc.mat) : '', M.disc.lab > 0 ? '-' + money(M.disc.lab) : '', '-' + money(M.disc.amt));
       var bl = y - 15, sub = M.mat + M.lab - (M.disc ? M.disc.amt : 0);
-      txt(X.name, bl, 'Total before tax', true, 10.5); txtR(X.mat, bl, money(M.mat), true, 10.5); txtR(X.lab, bl, money(Math.round((M.lab - (M.disc ? M.disc.amt : 0)) * 100) / 100), true, 10.5); txtR(X.tot, bl, money(Math.round(sub * 100) / 100), true, 10.5);
+      txt(X.name, bl, 'Total before tax', true, 10.5); txtR(X.mat, bl, money(Math.round((M.mat - (M.disc ? M.disc.mat : 0)) * 100) / 100), true, 10.5); txtR(X.lab, bl, money(Math.round((M.lab - (M.disc ? M.disc.lab : 0)) * 100) / 100), true, 10.5); txtR(X.tot, bl, money(Math.round(sub * 100) / 100), true, 10.5);
       line(L, y - 21, R, y - 21, 0.8); y -= 44;
       txt(L, y, 'Room details', true, 10); y -= 18;
     }
@@ -5776,7 +5892,7 @@
     function hexA(h, a) { var m = /^#?([0-9a-f]{6})$/i.exec(h || ''); if (!m) return 'transparent'; var n = parseInt(m[1], 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
     function tint(row, R) { if (!R || !R.color) return row; row.classList.add('qRc'); row.style.setProperty('--rc', R.color); row.style.setProperty('--rc-bg', hexA(R.color, 0.07)); row.style.setProperty('--rc-hd', hexA(R.color, 0.18)); return row; }
     function labTxt(sp, R) { return money(sp.lab + sp.hour) + (R.hourHi - R.hourLo > 0.005 ? ' to ' + money(sp.lab + sp.hour + R.hourHi - R.hourLo) : ''); }
-    var DSC = laborDiscount(Math.round(D.lab * 100) / 100), grandLo = D.mat + D.lab + D.hour + D.fr - DSC.amt, grandHi = grandLo + (Q.hourHi - Q.hourLo);
+    var DSC = allDiscounts(Math.round(D.lab * 100) / 100, Math.round(D.mat * 100) / 100), grandLo = D.mat + D.lab + D.hour + D.fr - DSC.amt, grandHi = grandLo + (Q.hourHi - Q.hourLo);
     var sumT = mk('table', { 'class': 'qTable qSum' }), sb = mk('tbody'); sumT.appendChild(sb);   // room-by-room totals
     function sr(cells, cls, R, th) { var row = mk('tr', { 'class': cls || '' }); cells.forEach(function (c) { var td = mk(th ? 'th' : 'td'); td.textContent = c; row.appendChild(td); }); sb.appendChild(tint(row, R)); return row; }
     var multiL = Q.levels.filter(function (L) { return !L.job && L.rooms.some(function (R) { return R.lines.length; }); }).length > 1;
@@ -5790,8 +5906,8 @@
     if (MN && MN.applies) sr(['Minimum charge (replaces the labor above)', '', '', money(MN.amount), money(MN.amount)]);
     if (D.round > 0.005) sr(['Waste allocation', '', money(D.round), '', money(D.round)]);
     if (D.fr > 0.005) sr(['Freight and delivery (not material, not taxed)', '', '', '', money(D.fr)]);
-    if (DSC.amt > 0) sr([DSC.label, '', '', '\u2212' + money(DSC.amt), '\u2212' + money(DSC.amt)]);
-    sr(['Total before tax', '', money(D.mat), money(D.lab + D.hour - DSC.amt) + (Q.hourHi - Q.hourLo > 0.005 ? ' to ' + money(D.lab + D.hour - DSC.amt + Q.hourHi - Q.hourLo) : ''), rng(grandLo, grandHi)], 'qTot qGrand');
+    if (DSC.amt > 0) sr([DSC.label, '', DSC.mat > 0 ? '\u2212' + money(DSC.mat) : '', DSC.lab > 0 ? '\u2212' + money(DSC.lab) : '', '\u2212' + money(DSC.amt)]);
+    sr(['Total before tax', '', money(D.mat - DSC.mat), money(D.lab + D.hour - DSC.lab) + (Q.hourHi - Q.hourLo > 0.005 ? ' to ' + money(D.lab + D.hour - DSC.lab + Q.hourHi - Q.hourLo) : ''), rng(grandLo, grandHi)], 'qTot qGrand');
     if (MN) {                                            // small sand-and-finish job: show both prices and where normal pricing takes over
       var mb = mk('div', { 'class': MN.applies ? 'qWarn qMin' : 'caption qMin' });
       mb.appendChild(mk('b', {}, MN.applies ? 'Minimum job' : (MN.off ? 'Minimum turned off for this job' : 'Normal pricing')));
@@ -5890,6 +6006,7 @@
       '<span id="rectType" class="hidden"><span class="caption">or type</span><input id="crL" type="text" autocomplete="off" placeholder="Length" aria-label="Rectangle length, top to bottom"><span class="caption">by</span><input id="crW" type="text" autocomplete="off" placeholder="Width" aria-label="Rectangle width, left to right"><button id="crAdd">Add</button></span>' +
       '<button id="ulX">&times;</button>');
     stage.appendChild(chip);
+    stage.appendChild(mk('div', { id: 'levelQuick', 'aria-label': 'Switch level' }));
     var zb = mk('div', { id: 'zoomBox' }); ['zoomOut', 'zoomIn', 'zoomFit'].forEach(function (id) { zb.appendChild(el(id)); }); stage.appendChild(zb);
     MENUS.forEach(function (m) {
       var p = mk('div', { 'class': 'menuPanel hidden', id: 'panel-' + m.k });
@@ -5915,6 +6032,7 @@
       '<label class="chk"><input type="checkbox" id="pdfPlan" checked> Include the floor plan (client view, a page per level at the end)</label>' +
       '<label class="row" style="gap:6px">Sales tax % on materials <input id="pdfTax" type="number" step="0.01" min="0" value="6" style="width:90px"></label>' +
       '<label class="row" style="gap:6px">Labor discount <input id="pdfDisc" type="text" autocomplete="off" placeholder="$500 or 10%" style="width:120px"> <input id="pdfDiscWhy" type="text" autocomplete="off" placeholder="Reason (optional)" style="flex:1"></label><span class="caption" id="pdfDiscMsg"></span>' +
+      '<label class="row" style="gap:6px">Material discount <input id="pdfMatDisc" type="text" autocomplete="off" placeholder="$200 or 5%" style="width:120px"> <span class="caption">lowers the sales tax on the discounted material</span></label><span class="caption" id="pdfMatDiscMsg"></span>' +
       '<span class="caption">Tax is on material lines only (not labor, labor and materials, or freight). The PDF is laid out like a Measure Square estimate: attach it to the estimate in Hardwood Hub and it reads the lines and totals.</span>');
     put('quote', [qh, qp, mk('div', { id: 'quoteBody' })]);
     el('panel-quote').classList.add('wide');
@@ -6047,7 +6165,7 @@
       function done(ok) { el('qCsv').textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(function () { el('qCsv').textContent = 'Copy lines (CSV)'; }, 2000); }
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { done(true); }, function () { done(false); }); else done(false);
     });
-    ['pdfDisc', 'pdfDiscWhy'].forEach(function (id) { el(id).addEventListener('input', function () { renderQuote(); }); });
+    ['pdfDisc', 'pdfDiscWhy', 'pdfMatDisc'].forEach(function (id) { el(id).addEventListener('input', function () { renderQuote(); }); });
     el('qPdf').addEventListener('click', function () {
       var msg = el('pdfMsgQ'), M = estimateModel(), name = pdfFileName(M);
       if (!M.count) { msg.textContent = 'Add products to the rooms first.'; return; }
