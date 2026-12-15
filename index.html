@@ -3161,7 +3161,7 @@
         };
       }),
       estimate: estInfo(),                                // customer and estimate details, kept with the plan
-      job_items: jobItems.map(function (j) { return { sku: j.sku, qty: j.qty }; }), minimum_off: jobMinOff || undefined,
+      job_items: jobItems.map(function (j) { var o = { sku: j.sku, qty: j.qty }; if (j.snap && !CAT.some(function (p) { return p.sku === j.sku; })) o.snap = j.snap; return o; }), minimum_off: jobMinOff || undefined,
       work_totals: workTotals(),                          // labor only, by work type and unit: how big the job is at a glance (Hub project page)
       report: planData()
     };
@@ -3252,7 +3252,9 @@
     // everything checked: swap it in
     setEstInfo(obj.estimate);
     jobMinOff = obj.minimum_off === true;
-    jobItems = (Array.isArray(obj.job_items) ? obj.job_items : []).filter(function (j) { return j && typeof j.sku === 'string' && fin(j.qty); }).slice(0, 200).map(function (j) { return { sku: j.sku.slice(0, 200), qty: Math.max(0, j.qty) }; });
+    jobItems = (Array.isArray(obj.job_items) ? obj.job_items : []).filter(function (j) { return j && typeof j.sku === 'string' && fin(j.qty); }).slice(0, 200).map(function (j) { var o = { sku: j.sku.slice(0, 200), qty: Math.max(0, j.qty) };
+      if (j.snap && typeof j.snap === 'object' && j.snap.sku === o.sku && typeof j.snap.unit === 'string' && fin(j.snap.sell)) { o.snap = snapOf(j.snap); if (!CATMAP[o.sku]) CATMAP[o.sku] = o.snap; }   // a repair pack for the whole job carries its own price
+      return o; });
     levels = newLevels; zoom = { k: 1, dx: 0, dy: 0 }; levels.forEach(function (lv) { if (lv.bg) loadBgImage(lv.bg); }); idCounter = newId; levelCounter = lvId; stairCounter = 1;
     levels.forEach(function (lv) { lv.stairs.forEach(function (st) { st.id = stairCounter++; }); });
     levels.forEach(function (lv) {
@@ -4319,14 +4321,19 @@
   // The catalog (prices and costs) is never part of this page: it is loaded from a file and kept in this browser only,
   // because the page itself is public.
   var CAT = [], CATMAP = {}, CATINFO = null, showCosts = false;
+  function newProds() { try { var a = JSON.parse(localStorage.getItem('aahNewProducts') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
   function catLoad(list, info) {
     CAT = list.filter(function (p) { return p && typeof p.sku === 'string'; }); CATMAP = {};
     CAT.forEach(function (p) { CATMAP[p.sku] = p; }); CATINFO = info || null;
+    var np0 = newProds(), keep0 = np0.filter(function (p) { return p && p.sku && !CATMAP[p.sku]; });   // products made in this tool stay until the catalog file has them
+    if (keep0.length !== np0.length) { try { localStorage.setItem('aahNewProducts', JSON.stringify(keep0)); } catch (e) { /* fine */ } }
+    keep0.forEach(function (p) { CAT.push(p); CATMAP[p.sku] = p; });
+    (Array.isArray(jobItems) ? jobItems : []).forEach(function (j) { if (j.snap && !CATMAP[j.sku]) CATMAP[j.sku] = j.snap; });
   }
   try { var cs0 = localStorage.getItem('aahCatalog'); if (cs0) { var cj0 = JSON.parse(cs0); catLoad(cj0.items || [], cj0.info); } } catch (e) { /* no saved catalog */ }
-  function catSave() { try { localStorage.setItem('aahCatalog', JSON.stringify({ items: CAT, info: CATINFO })); return true; } catch (e) { return false; } }
+  function catSave() { try { localStorage.setItem('aahCatalog', JSON.stringify({ items: CAT.filter(function (p) { return !p.madeHere; }), info: CATINFO })); return true; } catch (e) { return false; } }   // products made here are kept on their own
   function prodOf(ln) { return CATMAP[ln.sku] || ln.snap || null; }   // the line keeps a copy, so a plan opens with its prices even without the catalog
-  function snapOf(p) { var s = {}; ['sku', 'sheet', 'path', 'unit', 'sell', 'cost', 'upb', 'box', 'width', 'minLen', 'maxLen', 'species', 'construction', 'finish', 'category', 'hourly', 'pending', 'note', 'pendingName', 'laborPart', 'desc', 'perCoat', 'bareFirstCoat', 'firstCoatSell', 'firstCoatCost', 'firstCoatLabor', 'addCoatSell', 'addCoatCost'].forEach(function (k) { if (p[k] !== undefined) s[k] = p[k]; }); return s; }
+  function snapOf(p) { var s = {}; ['sku', 'sheet', 'path', 'unit', 'sell', 'cost', 'upb', 'box', 'width', 'minLen', 'maxLen', 'species', 'construction', 'finish', 'category', 'hourly', 'pending', 'note', 'pendingName', 'laborPart', 'desc', 'perCoat', 'bareFirstCoat', 'firstCoatSell', 'firstCoatCost', 'firstCoatLabor', 'addCoatSell', 'addCoatCost', 'stage', 'workType', 'materialGroup', 'repairOf', 'repairSf', 'added'].forEach(function (k) { if (p[k] !== undefined) s[k] = p[k]; }); return s; }
   function isFlooring(p) { return !!p && p.sheet === 'Wood' && p.unit === 'SF'; }
   var SPECIES_HEX = { 'Red oak': '#c28b5c', 'White oak': '#d9c6a3', 'Maple': '#efe1c3', 'Hickory': '#b88a5a', 'Ash': '#d6c19c', 'Walnut': '#6a4630', 'Cherry': '#a3613b',
     'Jatoba (Brazilian cherry)': '#8e402a', 'Pine': '#d8ad6a', 'Douglas fir': '#c98c55', 'Bamboo': '#cfae84', 'Birch': '#e0c79c', 'Beech': '#d3a476', 'Ipe': '#5b3d2a' };
@@ -5549,6 +5556,7 @@
     function done() { selectedId = room.id; el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(room); }
     if (p.hourly || p.unit === 'HR') { askHours(res.firstChild || res, p, function (a, c) { addLine(room, p, { quiet: true, lo: a, hi: c }); done(); }); return; }
     if (isCountItem(p)) { askQty(res.firstChild || res, p, function (n) { addLine(room, p, { quiet: true, qty: n, manual: true }); done(); }); return; }
+    if (isFlooring(p)) { askFloorUse(res.firstChild || res, p, function () { addLine(room, p, { quiet: true }); done(); }, function (rp, k) { addRepairLine(room, rp, k); done(); }); return; }
     addLine(room, p, { quiet: true }); done();
   }
   (function wirePlanDrop() {
@@ -5569,11 +5577,117 @@
       dropProductOnRoom(p, room);
     });
   })();
+  // ---------- repair flooring: any flooring in the catalog as a small pack, a medium pack or a full box/bundle ----------
+  function repairFees() { try { return JSON.parse(localStorage.getItem('aahRepairFees') || '{}') || {}; } catch (e) { return {}; } }
+  function repairProduct(p, size, fee) {                 // a repair line is its own count product: sq ft x the flooring price, plus the pack fee
+    var sf = size === 'small' ? 5 : size === 'medium' ? 10 : (+p.upb || 0), boxName = (p.box || 'box').toLowerCase();
+    var label = size === 'small' ? 'repair pack, small 5 sq ft' : size === 'medium' ? 'repair pack, medium 10 sq ft' : 'repair, full ' + boxName + ' (' + (+sf.toFixed(2)) + ' sq ft)';
+    return { sku: (p.pendingName || p.sku) + ' \u2014 ' + label, sheet: 'Count', unit: 'EA', category: 'material', path: 'Installation Materials\\repair materials\\flooring',
+      sell: Math.round((sf * (+p.sell || 0) + (+fee || 0)) * 100) / 100, cost: Math.round(sf * (+p.cost || 0) * 100) / 100, species: p.species, width: p.width, finish: p.finish,
+      repairOf: p.sku, repairSf: sf, desc: 'Repair flooring: ' + (+sf.toFixed(2)) + ' sq ft of ' + (p.pendingName || p.sku) + (fee ? ' plus a ' + money(+fee) + ' pack fee' : ''), stage: 'repairs' in STAGE_NAME ? 'repairs' : undefined };
+  }
+  function askFloorUse(after, p, whole, repair) {        // flooring: the whole room as usual, or a repair amount
+    var old = document.querySelector('.qtyAsk'); if (old) old.remove();
+    var bx = mk('div', { 'class': 'qtyAsk' }), fees = repairFees(), lab = mk('label'); lab.textContent = 'Add ' + (p.pendingName || p.sku) + ' as'; bx.appendChild(lab);
+    var opts = [['room', 'The whole room (normal flooring line)'], ['small', 'Repair pack, small: 5 sq ft'], ['medium', 'Repair pack, medium: 10 sq ft']];
+    if (+p.upb > 0) opts.push(['box', 'Repair, full ' + (p.box || 'box').toLowerCase() + ': ' + (+(+p.upb).toFixed(2)) + ' sq ft']);
+    var pick = 'room', radios = mk('div', { style: 'display:flex;flex-direction:column;gap:2px' });
+    opts.forEach(function (o, i) { var l = mk('label', { 'class': 'chk', style: 'font-weight:400' }), rb = mk('input', { type: 'radio', name: 'floorUse' }); if (!i) rb.checked = true; rb.addEventListener('change', function () { pick = o[0]; upd(); }); l.appendChild(rb); l.appendChild(document.createTextNode(' ' + o[1])); radios.appendChild(l); });
+    bx.appendChild(radios);
+    var row = mk('div', { 'class': 'row', style: 'gap:6px;flex-wrap:wrap;align-items:center' }), n = mk('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'How many' }), fee = mk('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Pack fee', placeholder: 'fee', style: 'width:70px' });
+    n.value = '1'; row.appendChild(mk('span', { 'class': 'caption' }, 'How many')); row.appendChild(n); row.appendChild(mk('span', { 'class': 'caption' }, 'Pack fee $')); row.appendChild(fee); bx.appendChild(row);
+    var hint = mk('div', { 'class': 'caption' }); bx.appendChild(hint);
+    var br = mk('div', { 'class': 'row', style: 'gap:6px' }), ok = mk('button', { 'class': 'primary' }), no = mk('button'); ok.textContent = 'Add'; no.textContent = 'Cancel'; br.appendChild(ok); br.appendChild(no); bx.appendChild(br);
+    function upd() {
+      row.style.display = pick === 'room' ? 'none' : ''; if (pick !== 'room' && fee.dataset.k !== pick) { fee.dataset.k = pick; fee.value = fees[pick] !== undefined ? fees[pick] : ''; }
+      if (pick === 'room') { hint.textContent = ''; return; }
+      var rp = repairProduct(p, pick, parseFloat(fee.value) || 0); hint.textContent = rp.repairSf + ' sq ft x ' + money(+p.sell || 0) + (fee.value ? ' + ' + money(parseFloat(fee.value) || 0) + ' fee' : '') + ' = ' + money(rp.sell) + ' each' + (fee.value === '' ? '. Set the pack fee (it is kept for next time).' : '');
+    }
+    fee.addEventListener('input', upd);
+    function go() {
+      if (pick === 'room') { bx.remove(); whole(); return; }
+      var k = parseFloat(n.value); if (!(k > 0)) { n.focus(); return; }
+      var fv = fee.value.trim() === '' ? null : parseFloat(fee.value); if (fv !== null && !(fv >= 0)) { fee.focus(); return; }
+      if (fv !== null) { fees[pick] = fv; try { localStorage.setItem('aahRepairFees', JSON.stringify(fees)); } catch (e) { /* not kept */ } }
+      bx.remove(); repair(repairProduct(p, pick, fv || 0), k);
+    }
+    ok.addEventListener('click', go); no.addEventListener('click', function () { bx.remove(); });
+    [n, fee].forEach(function (inp) { inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go(); } else if (e.key === 'Escape') { e.stopPropagation(); bx.remove(); } }); });
+    after.parentNode.insertBefore(bx, after); upd();
+  }
+  function addToRooms(tg, p, res) {                      // the same rules as tapping a product: hours, how many, flooring use
+    function done() { prodSig = ''; render(); notifyChange(); renderProdSearch(byId(selectedId) || tg[0]); }
+    var at = res.firstChild || res;
+    if (p.hourly || p.unit === 'HR') { askHours(at, p, function (a, c) { tg.forEach(function (q) { addLine(q, p, { quiet: true, lo: a, hi: c }); }); done(); }); return; }
+    if (isCountItem(p)) { askQty(at, p, function (n) { tg.forEach(function (q) { addLine(q, p, { quiet: true, qty: n, manual: true }); }); done(); }); return; }
+    if (isFlooring(p)) { askFloorUse(at, p, function () { tg.forEach(function (q) { addLine(q, p, { quiet: true }); }); done(); }, function (rp, k) { tg.forEach(function (q) { addRepairLine(q, rp, k); }); done(); }); return; }
+    tg.forEach(function (q) { addLine(q, p, { quiet: true }); }); done();
+  }
+  function addRepairLine(room, rp, k) { addLine(room, rp, { quiet: true, qty: k, manual: true }); }
+  // ---------- a new product made while estimating: kept in this browser and added to the catalog list until it is in the catalog file ----------
+  function newProductBox(after, done) {
+    var old = document.querySelector('.qtyAsk'); if (old) old.remove();
+    var bx = mk('div', { 'class': 'qtyAsk newProd' }); bx.appendChild(mk('label', {}, 'New product'));
+    function fld(lbl, node) { var w = mk('label', { 'class': 'row', style: 'gap:6px;font-weight:400;align-items:center;flex-wrap:nowrap' }); w.appendChild(mk('span', { 'class': 'caption', style: 'min-width:92px' }, lbl)); node.style.flex = '1'; node.style.minWidth = '0'; node.style.width = 'auto'; w.appendChild(node); bx.appendChild(w); return w; }
+    function sel(list) { var x = mk('select'); list.forEach(function (o) { var op = mk('option', { value: o[0] }); op.textContent = o[1]; x.appendChild(op); }); return x; }
+    function num(ph) { return mk('input', { type: 'text', inputmode: 'decimal', placeholder: ph || '' }); }
+    var name = mk('input', { type: 'text', autocomplete: 'off', placeholder: 'Name as it shows on the estimate' }); fld('Name', name);
+    var type = sel([['labor', 'Labor'], ['material', 'Material'], ['both', 'Material + Labor'], ['freight', 'Delivery, freight & fees']]); fld('Product type', type);
+    var unit = sel([['SF', 'sq ft'], ['LF', 'lin ft'], ['EA', 'each (count)'], ['HR', 'hour'], ['SY', 'sq yd']]); fld('Unit', unit);
+    var wt = sel([['', 'Pick the work type']].concat(stageOrder.map(function (k) { return [k, STAGE_NAME[k]]; }))); var wtRow = fld('Work type', wt);
+    var groups = {}; CAT.forEach(function (p) { if (p.materialGroup) groups[p.materialGroup] = 1; }); var mg = sel([['', 'Pick a material group']].concat(Object.keys(groups).sort().map(function (g) { return [g, g]; }))); var mgRow = fld('Material group', mg);
+    var sell = num('0.00'); fld('Sell price $', sell); var cost = num('0.00'); fld('Our cost $', cost); var lp = num('0.00'); var lpRow = fld('Labor part $', lp);
+    var isFl = mk('input', { type: 'checkbox' }), flRow = mk('label', { 'class': 'chk', style: 'font-weight:400' }); flRow.appendChild(isFl); flRow.appendChild(document.createTextNode(' Flooring (gets waste, boxes and the repair options)')); bx.appendChild(flRow);
+    var flBox = mk('div', { style: 'display:flex;flex-direction:column;gap:6px' }); bx.appendChild(flBox);
+    var keep = bx; bx = flBox;
+    var sp = mk('input', { type: 'text', placeholder: 'e.g. White oak' }); fld('Species', sp); var wd = num('inches, e.g. 3.25'); fld('Width', wd);
+    var fin = sel([['Unfinished', 'Unfinished'], ['Prefinished', 'Prefinished']]); fld('Finish', fin); var con = sel([['Solid', 'Solid'], ['Engineered', 'Engineered']]); fld('Construction', con);
+    var bxt = sel([['bundle', 'bundle'], ['Carton', 'carton'], ['Box', 'box']]); fld('Comes in', bxt); var upb = num('sq ft per bundle/box'); fld('Sq ft each', upb);
+    bx = keep;
+    var msg = mk('div', { 'class': 'caption' }); bx.appendChild(msg);
+    var br = mk('div', { 'class': 'row', style: 'gap:6px' }), ok = mk('button', { 'class': 'primary' }), no = mk('button'); ok.textContent = 'Save and add'; no.textContent = 'Cancel'; br.appendChild(ok); br.appendChild(no); bx.appendChild(br);
+    function upd() {
+      var t = type.value; wtRow.style.display = t === 'labor' || t === 'both' ? '' : 'none'; mgRow.style.display = t === 'material' || t === 'both' ? '' : 'none'; lpRow.style.display = t === 'both' ? '' : 'none';
+      var canFl = t === 'material' && unit.value === 'SF'; flRow.style.display = canFl ? '' : 'none'; if (!canFl) isFl.checked = false; flBox.style.display = isFl.checked ? '' : 'none';
+    }
+    [type, unit, isFl].forEach(function (x) { x.addEventListener('change', upd); }); upd();
+    ok.addEventListener('click', function () {
+      var nm = name.value.trim(), sv = parseFloat(sell.value), cv = cost.value.trim() === '' ? 0 : parseFloat(cost.value), t = type.value;
+      if (!nm) { msg.textContent = 'Give it a name.'; name.focus(); return; }
+      if (CATMAP[nm]) { msg.textContent = 'A product with that name is already in the catalog. Search for it instead.'; return; }
+      if (!(sv >= 0) || sell.value.trim() === '') { msg.textContent = 'Set the sell price.'; sell.focus(); return; }
+      if (!(cv >= 0)) { msg.textContent = 'Our cost must be a number.'; cost.focus(); return; }
+      if ((t === 'labor' || t === 'both') && !wt.value) { msg.textContent = 'Pick the work type.'; wt.focus(); return; }
+      var p = { sku: nm, unit: unit.value, category: t, sell: sv, cost: cv, sheet: unit.value === 'EA' ? 'Count' : unit.value === 'LF' ? 'Linear' : 'General', path: 'Added in the floor tool', pending: true, madeHere: true, note: 'made in the floor tool', added: new Date().toISOString().slice(0, 10) };
+      if (unit.value === 'HR') p.hourly = true;
+      if (wt.value && (t === 'labor' || t === 'both')) { p.stage = wt.value; p.workType = STAGE_NAME[wt.value]; }
+      if (mg.value && (t === 'material' || t === 'both')) p.materialGroup = mg.value;
+      if (t === 'both') { var lv = parseFloat(lp.value); if (!(lv >= 0) || lv > sv) { msg.textContent = 'Set the labor part (no more than the sell price).'; lp.focus(); return; } p.laborPart = lv; }
+      if (t === 'freight') p.taxable = false;
+      if (isFl.checked) {
+        var w = parseFloat(wd.value), u = parseFloat(upb.value);
+        if (!sp.value.trim() || !(w > 0) || !(u > 0)) { msg.textContent = 'Flooring needs species, width and sq ft per ' + bxt.value.toLowerCase() + '.'; return; }
+        p.sheet = 'Wood'; p.species = sp.value.trim(); p.width = w; p.finish = fin.value; p.construction = con.value; p.box = bxt.value; p.upb = u; p.materialGroup = p.materialGroup || 'Flooring';
+      }
+      var list = newProds(); list.push(p); try { localStorage.setItem('aahNewProducts', JSON.stringify(list)); } catch (e) { /* kept for this session only */ }
+      CAT.push(p); CATMAP[p.sku] = p; catSave(); bx.remove(); renderCatInfo(''); done(p);
+    });
+    no.addEventListener('click', function () { bx.remove(); });
+    after.parentNode.insertBefore(bx, after); setTimeout(function () { name.focus(); }, 0);
+  }
   function renderProdSearch(r) {
     var chips = el('prodChips'); chips.textContent = '';
     var tb = mk('button', { 'class': tplOpen ? 'on' : '' }); tb.textContent = 'Templates';
     tb.addEventListener('click', function () { tplOpen = !tplOpen; renderProdSearch(r); if (tplOpen && window.innerWidth > 760) el('scopeText').focus(); });
     chips.appendChild(tb);
+    if (CAT.length && !swapLine) {
+      var nb = mk('button'); nb.textContent = '+ New product';
+      nb.addEventListener('click', function () {
+        var G0 = groupRooms(), tg0 = G0 && G0.length > 1 ? G0 : [r], at0 = el('prodResults');
+        newProductBox(at0.firstChild || at0, function (p) { addToRooms(tg0, p, at0); });
+      });
+      chips.appendChild(nb);
+    }
     el('tplBox').classList.toggle('hidden', !tplOpen);
     var pk = el('tplPick'); pk.textContent = '';
     if (tplOpen) {
@@ -5603,7 +5717,8 @@
         b.addEventListener('dragstart', function (e) { dragSku = p.sku; try { e.dataTransfer.setData('text/plain', p.sku); e.dataTransfer.effectAllowed = 'copy'; } catch (err) { /* older browser */ } });
         b.addEventListener('dragend', endDrag);
       }
-      b.addEventListener('click', function () { if (!swapLine && (p.hourly || p.unit === 'HR')) { askHours(res, p, function (a, c) { var G2 = groupRooms(), tg = G2 && G2.length > 1 ? G2 : [r]; tg.forEach(function (q) { addLine(q, p, { quiet: true, lo: a, hi: c }); }); el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(r); }); return; } if (!swapLine && isCountItem(p)) { askQty(res, p, function (n) { var G2 = groupRooms(), tg = G2 && G2.length > 1 ? G2 : [r]; tg.forEach(function (q) { addLine(q, p, { quiet: true, qty: n, manual: true }); }); el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(r); }); return; } var G = groupRooms(); if (swapLine) { var own = (G || [r]).filter(function (q) { return (q.products || []).indexOf(swapLine) >= 0; })[0] || r; addLine(own, p); } else if (G && G.length > 1) { G.forEach(function (q) { if (!(q.products || []).some(function (ln) { return ln.sku === p.sku; })) addLine(q, p, { quiet: true }); }); prodSig = ''; render(); notifyChange(); } else addLine(r, p); el('prodSearch').value = ''; prodBrowse = false; renderProdSearch(r); });
+      b.addEventListener('click', function () { if (!swapLine && (p.hourly || p.unit === 'HR')) { askHours(res, p, function (a, c) { var G2 = groupRooms(), tg = G2 && G2.length > 1 ? G2 : [r]; tg.forEach(function (q) { addLine(q, p, { quiet: true, lo: a, hi: c }); }); el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(r); }); return; } if (!swapLine && isCountItem(p)) { askQty(res, p, function (n) { var G2 = groupRooms(), tg = G2 && G2.length > 1 ? G2 : [r]; tg.forEach(function (q) { addLine(q, p, { quiet: true, qty: n, manual: true }); }); el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(r); }); return; }
+        if (!swapLine && isFlooring(p)) { var G3 = groupRooms(), tg3 = G3 && G3.length > 1 ? G3 : [r]; askFloorUse(res, p, function () { tg3.forEach(function (q) { if (!(q.products || []).some(function (ln) { return ln.sku === p.sku; })) addLine(q, p, { quiet: true }); }); el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(r); }, function (rp, k) { tg3.forEach(function (q) { addRepairLine(q, rp, k); }); el('prodSearch').value = ''; prodBrowse = false; prodSig = ''; render(); notifyChange(); renderProdSearch(r); }); return; } var G = groupRooms(); if (swapLine) { var own = (G || [r]).filter(function (q) { return (q.products || []).indexOf(swapLine) >= 0; })[0] || r; addLine(own, p); } else if (G && G.length > 1) { G.forEach(function (q) { if (!(q.products || []).some(function (ln) { return ln.sku === p.sku; })) addLine(q, p, { quiet: true }); }); prodSig = ''; render(); notifyChange(); } else addLine(r, p); el('prodSearch').value = ''; prodBrowse = false; renderProdSearch(r); });
       res.appendChild(b);
     }
     var nTab = others.length ? 15 : 30;
@@ -5977,6 +6092,8 @@
       var res = mk('div', { id: 'qaRes', style: 'display:flex;flex-direction:column;gap:2px;max-height:260px;overflow:auto' }); box.appendChild(res);
       box.appendChild(mk('div', { 'class': 'caption', id: 'qaMsg' }));
       inp.addEventListener('input', qaSearch);
+      var nbq = mk('button'); nbq.textContent = '+ New product'; row.appendChild(nbq);
+      nbq.addEventListener('click', function () { if (!CAT.length) { el('qaMsg').textContent = 'Load the product catalog first (File menu).'; return; } var rs = el('qaRes'); newProductBox(rs.firstChild || rs, function (p) { qaAdd(p); }); });
     }
     var sel2 = el('qaRoom'), keep = sel2.value; sel2.textContent = '';
     var oj = mk('option', { value: 'job' }); oj.textContent = 'Whole job'; sel2.appendChild(oj);
@@ -5996,11 +6113,13 @@
     var v = el('qaRoom').value, res = el('qaRes'), at = res.firstChild || res, room = null, lvName = '';
     if (v !== 'job') allRoomsAllLevels().forEach(function (x) { if (x.lv.id + ':' + x.r.id === v) { room = x.r; lvName = x.lv.name; } });
     function done(where) { el('qaSearch').value = ''; res.textContent = ''; el('qaMsg').textContent = 'Added ' + (p.pendingName || p.sku) + ' to ' + where + '.'; prodSig = ''; render(); notifyChange(); renderQuote(); }
+    if (v === 'job' && isFlooring(p)) { askFloorUse(at, p, function () { el('qaMsg').textContent = 'Whole-room flooring goes in a room: pick the room, or use a repair pack for the whole job.'; }, function (rp, k) { var ex = jobItems.filter(function (j) { return j.sku === rp.sku; })[0]; if (ex) ex.qty += k; else jobItems.push({ sku: rp.sku, qty: k, snap: snapOf(rp) }); CATMAP[rp.sku] = CATMAP[rp.sku] || rp; done('the whole job'); }); return; }
     if (v === 'job') { askQty(at, p, function (n) { var ex = jobItems.filter(function (j) { return j.sku === p.sku; })[0]; if (ex) ex.qty += n; else jobItems.push({ sku: p.sku, qty: n }); done('the whole job'); }); return; }
     if (!room) { el('qaMsg').textContent = 'Pick a room first.'; return; }
     var where = room.name + (levels.length > 1 ? ' (' + lvName + ')' : '');
     if (p.hourly || p.unit === 'HR') { askHours(at, p, function (a, c) { addLine(room, p, { quiet: true, lo: a, hi: c }); done(where); }); return; }
     if (isCountItem(p)) { askQty(at, p, function (n) { addLine(room, p, { quiet: true, qty: n, manual: true }); done(where); }); return; }
+    if (isFlooring(p)) { askFloorUse(at, p, function () { addLine(room, p, { quiet: true }); done(where); }, function (rp, k) { addRepairLine(room, rp, k); done(where); }); return; }
     addLine(room, p, { quiet: true }); done(where);
   }
   function renderQuote() {
@@ -6338,7 +6457,13 @@
   function renderCatInfo(extra) {
     var ci = el('catInfo'); if (!ci) return;
     ci.style.color = '';
-    ci.textContent = CAT.length ? 'Catalog: ' + CAT.length + ' products' + (CATINFO && CATINFO.name ? ' from ' + CATINFO.name : '') + ', kept in this browser only.' + (extra || '') : 'No product catalog loaded on this device.';
+    ci.textContent = CAT.length ? 'Catalog: ' + CAT.filter(function (p) { return !p.madeHere; }).length + ' products' + (CATINFO && CATINFO.name ? ' from ' + CATINFO.name : '') + ', kept in this browser only.' + (extra || '') : 'No product catalog loaded on this device.';
+    var np = newProds();
+    if (np.length) {                                      // products made in this tool: download them so they can go into the master catalog
+      var b = mk('button', { style: 'margin-left:8px' }); b.textContent = 'Download ' + np.length + ' new product' + (np.length > 1 ? 's' : '');
+      b.addEventListener('click', function () { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(np, null, 1)], { type: 'application/json' })); a.download = 'aah-new-products-' + new Date().toISOString().slice(0, 10) + '.json'; document.body.appendChild(a); a.click(); a.remove(); });
+      ci.appendChild(document.createElement('br')); ci.appendChild(document.createTextNode(np.length + ' made in this tool, not in the catalog file yet.')); ci.appendChild(b);
+    }
   }
   function renderJob() {                                 // whole-job items: count items for the job that belong to no room
     var host = el('jobBody'); if (!host) return; host.textContent = '';
