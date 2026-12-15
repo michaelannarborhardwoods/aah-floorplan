@@ -3154,7 +3154,7 @@
               layout: JSON.parse(JSON.stringify(r.layout)),
               dots: r.dots.map(function (d) { return { e: d.e, d: d.d }; }),
               openings: (r.openings || []).map(function (o) { return { e: o.e, d: o.d, w: o.w, kind: o.kind, door: o.door, pair: o.pair || undefined, mirror: o.mirror || undefined }; }),
-              transitions: r.trans, vents: r.vents, vent_marks: (r.ventMarks || []).map(function (v) { return { x: v.x, y: v.y, a: v.a, sku: v.sku || undefined }; }), notes: (r.notes || []).map(function (n) { return { x: n.x, y: n.y, type: n.type, text: n.text || '', work_order: n.wo !== false }; }), transition_marks: (r.transMarks || []).map(function (m) { return { e: m.e, d: m.d, w: m.w, sku: m.sku || undefined }; }),
+              transitions: r.trans, vents: r.vents, vent_marks: (r.ventMarks || []).map(function (v) { return { x: v.x, y: v.y, a: v.a, sku: v.sku || undefined }; }), notes: (r.notes || []).map(function (n) { return { x: n.x, y: n.y, type: n.type, text: n.text || '', work_order: n.wo !== false, estimate: n.est !== false }; }), transition_marks: (r.transMarks || []).map(function (m) { return { e: m.e, d: m.d, w: m.w, sku: m.sku || undefined }; }),
               products: (r.products || []).map(function (ln) { return { sku: ln.sku, part: ln.part, manual: !!ln.manual, qty: ln.qty, src: ln.src || null, waste: ln.waste, lo: ln.lo, hi: ln.hi, stage: ln.stage || null, link: ln.link || null, coats: ln.coats || undefined, snap: ln.snap }; }), template: r.tpl || null, no_auto_install: !!r.noAutoInstall, no_auto_pattern: !!r.noAutoPattern
             };
           })
@@ -3227,7 +3227,7 @@
             .map(function (o) { return { e: o.e, d: o.d, w: o.w, kind: o.kind === 'opening' ? 'opening' : 'door', door: DOOR_TYPES.indexOf(o.door) >= 0 ? o.door : 'standard', pair: typeof o.pair === 'string' ? o.pair.slice(0, 40) : undefined, mirror: o.mirror === true ? true : undefined }; }),
           trans: Number.isInteger(R.transitions) && R.transitions >= 0 ? R.transitions : null, vents: Number.isInteger(R.vents) && R.vents >= 0 ? R.vents : null,
           transMarks: (Array.isArray(R.transition_marks) ? R.transition_marks : []).filter(function (m) { return m && Number.isInteger(m.e) && fin(m.d) && fin(m.w) && m.w > 0; }).map(function (m) { return { e: m.e, d: m.d, w: m.w, sku: typeof m.sku === 'string' ? m.sku.slice(0, 200) : undefined }; }),
-          notes: (Array.isArray(R.notes) ? R.notes : []).filter(function (n) { return n && fin(n.x) && fin(n.y); }).map(function (n) { return { x: n.x, y: n.y, type: ['squeak', 'repair', 'other'].indexOf(n.type) >= 0 ? n.type : 'other', text: typeof n.text === 'string' ? n.text.slice(0, 300) : '', wo: n.work_order !== false }; }),
+          notes: (Array.isArray(R.notes) ? R.notes : []).filter(function (n) { return n && fin(n.x) && fin(n.y); }).map(function (n) { return { x: n.x, y: n.y, type: ['squeak', 'repair', 'other'].indexOf(n.type) >= 0 ? n.type : 'other', text: typeof n.text === 'string' ? n.text.slice(0, 300) : '', wo: n.work_order !== false, est: n.estimate !== false }; }),
           ventMarks: (Array.isArray(R.vent_marks) ? R.vent_marks : []).filter(function (v) { return v && fin(v.x) && fin(v.y) && fin(v.a); }).map(function (v) { return { x: v.x, y: v.y, a: v.a, sku: typeof v.sku === 'string' ? v.sku.slice(0, 200) : undefined }; }),
           tpl: typeof R.template === 'string' ? R.template.slice(0, 80) : null, noAutoInstall: !!R.no_auto_install, noAutoPattern: !!R.no_auto_pattern,
           products: (Array.isArray(R.products) ? R.products : []).filter(function (ln) { return ln && typeof ln.sku === 'string'; }).map(function (ln) {
@@ -4775,8 +4775,10 @@
       var typ = mk('select', { 'aria-label': 'Note type' }); NOTE_TYPES.forEach(function (t) { var op = mk('option', { value: t.k }); op.textContent = t.t; typ.appendChild(op); }); typ.value = n.type;
       var txt = mk('input', { type: 'text', autocomplete: 'off', placeholder: 'What is it? e.g. squeak at kitchen door', style: 'flex:1;min-width:0' }); txt.value = n.text || '';
       var wo = mk('label', { title: 'Show on the work order', style: 'display:flex;gap:3px;align-items:center;font-size:12px;white-space:nowrap' }); var cb = mk('input', { type: 'checkbox' }); cb.checked = n.wo !== false; wo.appendChild(cb); wo.appendChild(document.createTextNode('WO'));
+      var es = mk('label', { title: 'Show on the estimate', style: 'display:flex;gap:3px;align-items:center;font-size:12px;white-space:nowrap' }); var ecb = mk('input', { type: 'checkbox' }); ecb.checked = n.est !== false; es.appendChild(ecb); es.appendChild(document.createTextNode('Est'));
+      ecb.addEventListener('change', function () { n.est = ecb.checked; notifyChange(); });
       var del = mk('button', { 'aria-label': 'Remove note' }); del.innerHTML = '&times;';
-      [badge, typ, txt, wo, del].forEach(function (x) { row.appendChild(x); });
+      [badge, typ, txt, wo, es, del].forEach(function (x) { row.appendChild(x); });
       typ.addEventListener('change', function () { n.type = typ.value; noteSig = ''; render(); notifyChange(); });
       txt.addEventListener('input', function () { n.text = txt.value; render(); notifyChange(); });
       txt.addEventListener('focus', function () { if (selNote !== n) { selNote = n; render(); } });
@@ -5803,6 +5805,8 @@
       if (!cur || cur.key !== key) { cur = { key: key, level: l.box_rounding ? '' : l.level, room: l.box_rounding ? 'Waste allocation' : l.room, lines: [] }; groups.push(cur); }
       cur.lines.push(l);
     });
+    var noteOf = {}, noteDone = {};                      // plan notes that go on the estimate, by level and room
+    saveLevelState(); levels.forEach(function (L0) { levelRooms(L0).forEach(function (rm) { (rm.notes || []).forEach(function (n) { if (n.est === false) return; var t = noteType(n.type).t, x = (n.text || '').trim(); (noteOf[L0.name + '\u0001' + rm.name] = noteOf[L0.name + '\u0001' + rm.name] || []).push(x ? t + ': ' + x : t); }); }); });
     var lv = {}; groups.forEach(function (g) { if (g.level) lv[g.level] = 1; });
     var multi = Object.keys(lv).length > 1, lastLevel = null, mat = 0, lab = 0, taxBase = 0, grand = 0;
     groups.forEach(function (g) {
@@ -5823,12 +5827,16 @@
         if (l.waste_pct !== undefined && !l.box_rounding) desc = (desc ? desc + '. ' : '') + (+l.net_sqft).toFixed(1) + ' sq ft net + ' + l.waste_pct + ' pct waste';
         M.rows.push({ t: 'item', item: l.sku + (l.part ? ' (' + l.part + ')' : ''), desc: desc, qty: l.unit === 'EA' || l.unit === 'HR' ? String(+qty.toFixed(2)) : qty.toFixed(2), unit: l.unit || '', price: money(r2(l.price)), amount: money(amt), color: gc });
       });
+      if (!isFl && noteOf[g.key] && !noteDone[g.key]) { noteDone[g.key] = 1; M.rows.push({ t: 'note', lines: noteOf[g.key], color: gc }); }
       M.rows.push({ t: 'sub', amount: money(r2(sub)), color: gc, label: isFl ? 'Waste allocation total' : (g.room || 'Room') + ' total', split: isFl ? 'Round-up to whole boxes' : 'Material ' + money(r2(gm)) + '  \u00b7  Labor ' + money(r2(gl)) });
       if (isFl) M.round = r2(sub); else M.sum.push({ name: g.room || 'Room', level: g.level, area: areaOf[g.key] ? areaOf[g.key].toFixed(1) : '', mat: r2(gm), lab: r2(gl), tot: r2(sub), color: gc });
     });
+    var orphan = []; Object.keys(noteOf).forEach(function (k) { if (!noteDone[k]) noteOf[k].forEach(function (t) { orphan.push(t + ' (' + k.split('\u0001')[1] + ')'); }); });
+    if (orphan.length) M.orphanNotes = orphan;           // notes in rooms with no products: listed after the rooms
     mat = r2(mat); lab = r2(lab); grand = r2(grand);
     var DS = allDiscounts(lab, mat);                     // a material discount comes off the taxed material in proportion
     var tax = r2(Math.max(0, taxBase - (mat > 0 ? DS.mat * taxBase / mat : 0)) * taxPct / 100);
+    if (M.orphanNotes) M.rows.push({ t: 'note', lines: M.orphanNotes, color: '#8a8a8a' });
     M.rows.push({ t: 'grand', amount: money(grand) });
     M.rows.push({ t: 'tot', label: 'Material', amount: money(mat) });
     M.rows.push({ t: 'tot', label: 'Labor', amount: money(lab) });
@@ -5966,6 +5974,13 @@
           yy -= LH;
         }
         line(L + 14, it - hgt, R - 10, it - hgt, 0.4, 0.9); y = it - hgt;
+      }
+      else if (r.t === 'note') {                         // plan notes for the room: a picture, so Hub does not read them as line items
+        var nl = []; r.lines.forEach(function (t) { wrapText('Note - ' + t, C.amtR - C.item[0] - 10, FS - 0.5).forEach(function (w) { nl.push(w); }); });
+        var nh = nl.length * 12 + 8; need(nh + 30); var nt = y, nbg = tintOf(r.color, 0.07);
+        block(nt, nt - nh, r.color, 0.07);
+        nl.forEach(function (w, k) { pic(C.item[0], nt - 14 - k * 12, 540, 13, nbg, function (g) { g.fillStyle = '#5a3d0c'; g.font = 'italic 8.5px ' + FONT; g.fillText(w, 0, 9.5); }); });
+        line(L + 14, nt - nh, R - 10, nt - nh, 0.4, 0.9); y = nt - nh;
       }
       else if (r.t === 'sub' && r.color) {               // room total row: label and split are a picture, the amount is the lone subtotal Hub reads
         need(30); var sb = y, sh = tintOf(r.color, 0.22);
