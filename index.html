@@ -25,6 +25,13 @@
   #levelQuick button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
   #levelQuick button.dropHover { outline: 2px dashed var(--accent); outline-offset: 2px; }
   .roomHead[draggable="true"], .pLine[draggable="true"] { cursor: grab; }
+  .optBar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 2px; }
+  .optChip { font-size: 12px; padding: 4px 10px; border-radius: 999px; }
+  .optChip.on { outline: 2px solid var(--rc, #4d7c0f); font-weight: 600; }
+  .optChip.add { border-style: dashed; }
+  .optTools { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; align-items: center; }
+  .optTools input { flex: 1 1 160px; font-size: 13px; padding: 3px 6px; }
+  .optTools button { font-size: 12px; padding: 3px 8px; }
   .roomTools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 2px; }
   .roomTools button, .roomTools select { font-size: 12px; padding: 3px 8px; }
   #measureDock { position: sticky; top: 8px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -3155,7 +3162,7 @@
               dots: r.dots.map(function (d) { return { e: d.e, d: d.d }; }),
               openings: (r.openings || []).map(function (o) { return { e: o.e, d: o.d, w: o.w, kind: o.kind, door: o.door, pair: o.pair || undefined, mirror: o.mirror || undefined }; }),
               transitions: r.trans, vents: r.vents, vent_marks: (r.ventMarks || []).map(function (v) { return { x: v.x, y: v.y, a: v.a, sku: v.sku || undefined }; }), notes: (r.notes || []).map(function (n) { return { x: n.x, y: n.y, type: n.type, text: n.text || '', work_order: n.wo !== false, estimate: n.est !== false }; }), transition_marks: (r.transMarks || []).map(function (m) { return { e: m.e, d: m.d, w: m.w, sku: m.sku || undefined }; }),
-              products: (r.products || []).map(function (ln) { return { sku: ln.sku, part: ln.part, manual: !!ln.manual, qty: ln.qty, src: ln.src || null, waste: ln.waste, lo: ln.lo, hi: ln.hi, stage: ln.stage || null, link: ln.link || null, coats: ln.coats || undefined, snap: ln.snap }; }), template: r.tpl || null, no_auto_install: !!r.noAutoInstall, no_auto_pattern: !!r.noAutoPattern, no_auto_glue: !!r.noAutoGlue
+              products: (r.products || []).map(serLine), options: r.opts && r.opts.length > 1 ? r.opts.map(function (o) { return { name: o.name, products: o.products.map(serLine) }; }) : undefined, option_default: r.opts && r.opts.length > 1 ? r.optDef || 0 : undefined, option_editing: r.opts && r.opts.length > 1 ? r.optCur || 0 : undefined, template: r.tpl || null, no_auto_install: !!r.noAutoInstall, no_auto_pattern: !!r.noAutoPattern, no_auto_glue: !!r.noAutoGlue
             };
           })
         };
@@ -3167,6 +3174,21 @@
     };
   }
   function fin(v) { return typeof v === 'number' && isFinite(v); }
+  function serLine(ln) { return { sku: ln.sku, part: ln.part, manual: !!ln.manual, qty: ln.qty, src: ln.src || null, waste: ln.waste, lo: ln.lo, hi: ln.hi, stage: ln.stage || null, link: ln.link || null, coats: ln.coats || undefined, snap: ln.snap }; }
+  function loadLines(arr) {
+    return (Array.isArray(arr) ? arr : []).filter(function (ln) { return ln && typeof ln.sku === 'string'; }).map(function (ln) {
+      return { sku: ln.sku.slice(0, 200), part: ['room', 'field', 'border'].indexOf(ln.part) >= 0 ? ln.part : 'room', manual: !!ln.manual, qty: fin(ln.qty) ? ln.qty : 0,
+        waste: fin(ln.waste) ? ln.waste : null, lo: fin(ln.lo) ? ln.lo : 0, hi: fin(ln.hi) ? ln.hi : 0,
+        src: typeof ln.src === 'string' && /^(doors(:(standard|solid core|bifold))?|trans|vents)$/.test(ln.src) ? ln.src : null, stage: typeof ln.stage === 'string' && STAGE_NAME[ln.stage] ? ln.stage : null, link: ['install', 'pattern', 'glue'].indexOf(ln.link) >= 0 ? ln.link : null, coats: fin(ln.coats) && ln.coats >= 1 && ln.coats <= 10 ? Math.round(ln.coats) : undefined, snap: ln.snap && typeof ln.snap === 'object' && typeof ln.snap.sku === 'string' ? ln.snap : null };
+    });
+  }
+  function loadOptions(R, room) {                        // a room's flooring options: room.products is always the option being edited
+    if (!Array.isArray(R.options) || R.options.length < 2) return;
+    var opts = R.options.slice(0, 3).map(function (o, i) { return { name: typeof (o && o.name) === 'string' ? o.name.slice(0, 80) : 'Option ' + 'ABC'.charAt(i), products: loadLines(o && o.products) }; });
+    var cur = Number.isInteger(R.option_editing) && R.option_editing >= 0 && R.option_editing < opts.length ? R.option_editing : 0;
+    room.opts = opts; room.optCur = cur; room.optDef = Number.isInteger(R.option_default) && R.option_default >= 0 && R.option_default < opts.length ? R.option_default : 0;
+    room.products = opts[cur].products;
+  }
   function pointOk(q) { return q && fin(q.x) && fin(q.y); }
   var EST_FIELDS = { customer: 'pdfCust', address: 'pdfAddr', phone: 'pdfPhone', email: 'pdfEmail', estimate_name: 'pdfName', tax_pct: 'pdfTax', labor_discount: 'pdfDisc', material_discount: 'pdfMatDisc', discount_reason: 'pdfDiscWhy' };
   function estInfo() { var o = {}; Object.keys(EST_FIELDS).forEach(function (k) { var e = el(EST_FIELDS[k]); o[k] = e ? e.value : ''; }); return o; }
@@ -3230,12 +3252,9 @@
           notes: (Array.isArray(R.notes) ? R.notes : []).filter(function (n) { return n && fin(n.x) && fin(n.y); }).map(function (n) { return { x: n.x, y: n.y, type: ['squeak', 'repair', 'other'].indexOf(n.type) >= 0 ? n.type : 'other', text: typeof n.text === 'string' ? n.text.slice(0, 300) : '', wo: n.work_order !== false, est: n.estimate !== false }; }),
           ventMarks: (Array.isArray(R.vent_marks) ? R.vent_marks : []).filter(function (v) { return v && fin(v.x) && fin(v.y) && fin(v.a); }).map(function (v) { return { x: v.x, y: v.y, a: v.a, sku: typeof v.sku === 'string' ? v.sku.slice(0, 200) : undefined }; }),
           tpl: typeof R.template === 'string' ? R.template.slice(0, 80) : null, noAutoInstall: !!R.no_auto_install, noAutoPattern: !!R.no_auto_pattern, noAutoGlue: !!R.no_auto_glue,
-          products: (Array.isArray(R.products) ? R.products : []).filter(function (ln) { return ln && typeof ln.sku === 'string'; }).map(function (ln) {
-            return { sku: ln.sku.slice(0, 200), part: ['room', 'field', 'border'].indexOf(ln.part) >= 0 ? ln.part : 'room', manual: !!ln.manual, qty: fin(ln.qty) ? ln.qty : 0,
-              waste: fin(ln.waste) ? ln.waste : null, lo: fin(ln.lo) ? ln.lo : 0, hi: fin(ln.hi) ? ln.hi : 0,
-              src: typeof ln.src === 'string' && /^(doors(:(standard|solid core|bifold))?|trans|vents)$/.test(ln.src) ? ln.src : null, stage: typeof ln.stage === 'string' && STAGE_NAME[ln.stage] ? ln.stage : null, link: ln.link === 'install' || ln.link === 'pattern' ? ln.link : null, coats: fin(ln.coats) && ln.coats >= 1 && ln.coats <= 10 ? Math.round(ln.coats) : undefined, snap: ln.snap && typeof ln.snap === 'object' && typeof ln.snap.sku === 'string' ? ln.snap : null };
-          })
+          products: loadLines(R.products)
         });
+        loadOptions(R, lv.rooms[lv.rooms.length - 1]);
       });
       (L.stairs || []).forEach(function (st, si) {
         var w2 = 'Stairs ' + (si + 1) + ' on ' + lv.name;
@@ -4446,7 +4465,30 @@
     return w;
   }
   function allRoomsOf(lv) { return (lv.rooms || []).filter(function (r) { return r.closed && r.walls.length >= 2; }); }
-  function quoteOf() {                                   // the whole job: lines by level and room, flooring rounded to whole boxes once
+  // room options: each room can hold up to 3 flooring options. The estimate prices the default one; every other option is priced as a whole
+  // job (box rounding and minimums included) so the client sees the true difference.
+  var OPT_OVR = null;
+  function eachOptRoom(fn) { levels.forEach(function (lv) { allRoomsOf(lv).forEach(function (r) { if (r.opts && r.opts.length > 1) fn(r, lv); }); }); }
+  function quoteOf() {
+    saveLevelState();
+    eachOptRoom(function (r) { var k = OPT_OVR && OPT_OVR.id === r.id ? OPT_OVR.k : (r.optDef || 0); r.products = r.opts[k].products; });
+    var Q;
+    try { Q = quoteCore(); } finally { eachOptRoom(function (r) { r.products = r.opts[r.optCur || 0].products; }); }
+    if (!OPT_OVR) {
+      Q.options = [];
+      eachOptRoom(function (r, lv) {
+        var base = Q.total + (Q.hourLo || 0), list = r.opts.map(function (o, k) {
+          if (k === (r.optDef || 0)) return { name: o.name, k: k, isDefault: true, total: base, diff: 0 };
+          OPT_OVR = { id: r.id, k: k }; var t;
+          var ow = []; try { var Qk = quoteOf(); t = Qk.total + (Qk.hourLo || 0); Qk.levels.forEach(function (L) { L.rooms.forEach(function (R) { if (R.name === r.name && L.name === lv.name) ow = R.warns.map(function (w) { return w.t; }); }); }); } finally { OPT_OVR = null; }
+          return { name: o.name, k: k, isDefault: false, total: t, diff: Math.round((t - base) * 100) / 100, warns: ow };
+        });
+        Q.options.push({ level: lv.name, room: r.name, roomId: r.id, options: list });
+      });
+    }
+    return Q;
+  }
+  function quoteCore() {                                 // the whole job: lines by level and room, flooring rounded to whole boxes once
     saveLevelState();
     var Q = { levels: [], floors: {}, mat: 0, lab: 0, fr: 0, hourLo: 0, hourHi: 0, cost: 0, warns: [], lines: [] };
     levels.forEach(function (lv) { allRoomsOf(lv).forEach(syncLinks); });
@@ -5190,7 +5232,7 @@
     var rblk = mk('div', { 'class': 'roomBlock' }); rblk.style.setProperty('--rc', r.color || '');
     var rhd = mk('div', { 'class': 'roomHead' }, '<span class="rDot"></span><span class="rName"></span><span class="rArea"></span><span class="rTot"></span>');
     rhd.querySelector('.rName').textContent = r.name; rhd.querySelector('.rArea').textContent = measuresOf(r).area.toFixed(1) + ' sq ft'; rblk.appendChild(rhd); box.appendChild(rblk);
-    if ((r.products || []).length) { roomHeadDrag(rhd, r); rblk.appendChild(roomTools(r)); }
+    if ((r.products || []).length) { roomHeadDrag(rhd, r); rblk.appendChild(optionBar(r)); rblk.appendChild(roomTools(r)); }
     var tot = roomLines(r, rblk); rhd.querySelector('.rTot').textContent = money(tot); el('addHead').textContent = 'Add to this room';
     if (!(r.products || []).length) box.appendChild(mk('div', { 'class': 'caption' }, CAT.length ? 'No products yet. Search or pick a template above.' : 'Load the product catalog first: File → Load product catalog.'));
     else box.appendChild(mk('div', { 'class': 'caption' }, '<b>Room total ' + money(tot) + '</b> · hourly allowances at the hours included, flooring before box rounding. Tap a product to change its amount, swap it or remove it.'));
@@ -5203,6 +5245,45 @@
     el('prodSearchHint').textContent = swapLine ? 'Pick the product to swap in for ' + ((prodOf(swapLine) || {}).sku || swapLine.sku) + '.' : '';
     el('prodSearchHint').classList.toggle('hidden', !swapLine);
     renderProdSearch(r);
+  }
+  function optionBar(r) {                                // flooring options for this room: copy the room, then swap what differs
+    var bar = mk('div', { 'class': 'optBar' }), n = r.opts ? r.opts.length : 1;
+    function ch() { prodSig = ''; render(); notifyChange(); }
+    function start() { if (!r.opts) { r.opts = [{ name: 'Option A', products: r.products }]; r.optCur = 0; r.optDef = 0; } }
+    (r.opts || [{ name: 'Option A' }]).forEach(function (o, k) {
+      var b = mk('button', { 'class': 'optChip' + (k === (r.optCur || 0) ? ' on' : ''), type: 'button', 'aria-pressed': k === (r.optCur || 0) ? 'true' : 'false' });
+      b.textContent = o.name + (r.opts && k === (r.optDef || 0) ? ' (estimate)' : '');
+      b.addEventListener('click', function () { if (!r.opts || k === r.optCur) return; r.optCur = k; r.products = r.opts[k].products; swapLine = null; ch(); });
+      bar.appendChild(b);
+    });
+    if (n < 3) {
+      var add = mk('button', { 'class': 'optChip add', type: 'button' }); add.textContent = '+ Option';
+      add.title = 'Copy everything in this room as a new option, then swap the flooring and anything else that differs';
+      add.addEventListener('click', function () {
+        start(); var copy = JSON.parse(JSON.stringify(r.products));
+        r.opts.push({ name: 'Option ' + 'ABC'.charAt(r.opts.length), products: copy }); r.optCur = r.opts.length - 1; r.products = copy; swapLine = null; ch();
+      });
+      bar.appendChild(add);
+    }
+    if (r.opts && r.opts.length > 1) {
+      var cur = r.opts[r.optCur || 0], tools = mk('div', { 'class': 'optTools' });
+      var nm = mk('input', { type: 'text', 'aria-label': 'Option name', maxlength: '80' }); nm.value = cur.name;
+      nm.addEventListener('change', function () { cur.name = nm.value.trim() || cur.name; ch(); });
+      tools.appendChild(nm);
+      if ((r.optCur || 0) !== (r.optDef || 0)) { var d = mk('button', { type: 'button' }); d.textContent = 'Use on the estimate'; d.addEventListener('click', function () { r.optDef = r.optCur; ch(); }); tools.appendChild(d); }
+      var del = mk('button', { type: 'button', 'class': 'danger' }); del.textContent = 'Delete this option';
+      del.addEventListener('click', function () {
+        if (!del.dataset.sure) { del.dataset.sure = '1'; del.textContent = 'Tap again to delete ' + cur.name; return; }
+        var k = r.optCur || 0; r.opts.splice(k, 1);
+        if (r.optDef === k) r.optDef = 0; else if (r.optDef > k) r.optDef--;
+        r.optCur = Math.min(k, r.opts.length - 1);
+        if (r.opts.length === 1) { r.products = r.opts[0].products; r.opts = null; r.optCur = 0; r.optDef = 0; } else r.products = r.opts[r.optCur].products;
+        ch();
+      });
+      tools.appendChild(del); bar.appendChild(tools);
+      if ((r.optCur || 0) !== (r.optDef || 0)) { var cap = mk('div', { 'class': 'caption' }); cap.textContent = 'Editing ' + cur.name + '. The estimate uses ' + r.opts[r.optDef || 0].name + '; this one shows to the client as a choice.'; bar.appendChild(cap); }
+    }
+    return bar;
   }
   function lineDetail(r, ln, i, c) {                     // the opened line: quantity, part, waste, stage, swap, remove
     var p = c.p, d = mk('div', { 'class': 'pDet' }), ctl = mk('div', { 'class': 'pCtl' });
@@ -5830,7 +5911,7 @@
     var noteOf = {}, noteDone = {};                      // plan notes that go on the estimate, by level and room
     saveLevelState(); levels.forEach(function (L0) { levelRooms(L0).forEach(function (rm) { (rm.notes || []).forEach(function (n) { if (n.est === false) return; var t = noteType(n.type).t, x = (n.text || '').trim(); (noteOf[L0.name + '\u0001' + rm.name] = noteOf[L0.name + '\u0001' + rm.name] || []).push(x ? t + ': ' + x : t); }); }); });
     var lv = {}; groups.forEach(function (g) { if (g.level) lv[g.level] = 1; });
-    var multi = Object.keys(lv).length > 1, lastLevel = null, mat = 0, lab = 0, taxBase = 0, grand = 0;
+    var multi = Object.keys(lv).length > 1, lastLevel = null, mat = 0, lab = 0, frt = 0, subc = 0, taxBase = 0, grand = 0;
     groups.forEach(function (g) {
       if (multi && g.level && g.level !== lastLevel) { lastLevel = g.level; M.rows.push({ t: 'heading', text: g.level }); }
       var gc = g.key === '#floor' ? '#8a8a8a' : (colOf[g.key] || '#8a8a8a');
@@ -5841,7 +5922,7 @@
       g.lines.forEach(function (l) {
         var qty = +(+l.quantity || 0).toFixed(2), amt = r2(qty * (+l.price || 0));   // amount from the printed quantity, so every line checks out to the cent
         sub += amt; grand += amt;
-        var lb = l.allowance ? amt : lineLabor(l); if (l.cat === 'labor' || l.allowance) { lab += amt; gl += amt; } else { lab += lb; gl += lb; mat += amt - lb; gm += amt - lb; }
+        var lb = l.allowance ? amt : lineLabor(l); if (l.cat === 'subcontracted') subc += amt; else if (l.cat === 'freight') frt += amt; else if (l.cat === 'labor' || l.allowance) { lab += amt; gl += amt; } else { lab += lb; gl += lb; mat += amt - lb; gm += amt - lb; }
         if (l.cat === 'material') taxBase += amt;
         if (!isFl && l.step && l.step !== lastStep) { lastStep = l.step; M.rows.push({ t: 'stage', text: l.step, color: gc }); }
         var desc = l.description || '';
@@ -5855,17 +5936,22 @@
     });
     var orphan = []; Object.keys(noteOf).forEach(function (k) { if (!noteDone[k]) noteOf[k].forEach(function (t) { orphan.push(t + ' (' + k.split('\u0001')[1] + ')'); }); });
     if (orphan.length) M.orphanNotes = orphan;           // notes in rooms with no products: listed after the rooms
-    mat = r2(mat); lab = r2(lab); grand = r2(grand);
+    mat = r2(mat); lab = r2(lab); frt = r2(frt); subc = r2(subc); grand = r2(grand);
     var DS = allDiscounts(lab, mat);                     // a material discount comes off the taxed material in proportion
     var tax = r2(Math.max(0, taxBase - (mat > 0 ? DS.mat * taxBase / mat : 0)) * taxPct / 100);
     if (M.orphanNotes) M.rows.push({ t: 'note', lines: M.orphanNotes, color: '#8a8a8a' });
+    var optLines = [];                                   // the other flooring choices per room, with the difference to this estimate (a picture: not read as line items)
+    (Q.options || []).forEach(function (O) { O.options.forEach(function (o) { if (!o.isDefault) optLines.push('Option for ' + O.room + ': ' + o.name + ' ' + (o.diff >= 0 ? '+' : '-') + money(Math.abs(o.diff)) + ' to the total'); }); });
+    if (optLines.length) { M.options = optLines; M.rows.push({ t: 'note', lines: optLines, color: '#4d7c0f', prefix: '' }); }
     M.rows.push({ t: 'grand', amount: money(grand) });
     M.rows.push({ t: 'tot', label: 'Material', amount: money(mat) });
     M.rows.push({ t: 'tot', label: 'Labor', amount: money(lab) });
+    if (frt > 0) M.rows.push({ t: 'tot', label: 'Delivery, freight & fees', amount: money(frt) });
+    if (subc > 0) M.rows.push({ t: 'tot', label: 'Subcontracted services', amount: money(subc) });
     M.disc = DS; M.mat = mat; M.lab = lab;
     if (DS.amt > 0) M.rows.push({ t: 'tot', label: DS.label, amount: money(DS.amt) });   // printed as a positive amount; the Hub subtracts it
     M.rows.push({ t: 'tot', label: 'Tax ' + taxPct + '%', amount: money(tax) });
-    M.rows.push({ t: 'tot', label: 'Total', amount: money(r2(mat + lab - DS.amt + tax)) });
+    M.rows.push({ t: 'tot', label: 'Total', amount: money(r2(mat + lab + frt + subc - DS.amt + tax)) });
     return M;
   }
   var HELV = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
@@ -5998,7 +6084,7 @@
         line(L + 14, it - hgt, R - 10, it - hgt, 0.4, 0.9); y = it - hgt;
       }
       else if (r.t === 'note') {                         // plan notes for the room: a picture, so Hub does not read them as line items
-        var nl = []; r.lines.forEach(function (t) { wrapText('Note - ' + t, C.amtR - C.item[0] - 10, FS - 0.5).forEach(function (w) { nl.push(w); }); });
+        var nl = []; r.lines.forEach(function (t) { wrapText((r.prefix !== undefined ? r.prefix : 'Note - ') + t, C.amtR - C.item[0] - 10, FS - 0.5).forEach(function (w) { nl.push(w); }); });
         var nh = nl.length * 12 + 8; need(nh + 30); var nt = y, nbg = tintOf(r.color, 0.07);
         block(nt, nt - nh, r.color, 0.07);
         nl.forEach(function (w, k) { pic(C.item[0], nt - 14 - k * 12, 540, 13, nbg, function (g) { g.fillStyle = '#5a3d0c'; g.font = 'italic 8.5px ' + FONT; g.fillText(w, 0, 9.5); }); });
@@ -6249,8 +6335,14 @@
     tr(['Total before tax', '', '', rng(grandLo, grandHi)], 'qTot qGrand');
     if (showCosts) { var sell = Q.total + Q.hourLo; tr(['Your cost (internal)', '', '', money(Q.cost) + (sell ? ' · margin ' + Math.round((1 - Q.cost / sell) * 100) + '%' : '')], 'qTot'); }
     host.appendChild(t);
+    if ((Q.options || []).length) {
+      var ob = mk('div', { 'class': 'qOpts' }); ob.appendChild(mk('b', {}, 'Flooring options the client can pick'));
+      Q.options.forEach(function (O) { O.options.forEach(function (o) { var d = mk('div'); d.textContent = O.room + ': ' + o.name + (o.isDefault ? ' (on this estimate)' : ' ' + (o.diff >= 0 ? '+' : '\u2212') + money(Math.abs(o.diff)) + ' \u2192 total ' + money(o.total)); ob.appendChild(d); }); });
+      host.appendChild(ob);
+    }
     host.appendChild(materialsOrderTable(Q));
     var ws = []; Q.levels.forEach(function (L) { L.rooms.forEach(function (R) { if (R.lines.length) R.warns.forEach(function (w) { ws.push(R.name + ': ' + w.t); }); }); });
+    (Q.options || []).forEach(function (O) { O.options.forEach(function (o) { (o.warns || []).forEach(function (w) { ws.push(O.room + ', option ' + o.name + ': ' + w); }); }); });
     if (ws.length) { var wl = mk('div', { 'class': 'qWarn' }); wl.appendChild(mk('b', {}, 'Check before sending')); ws.forEach(function (w) { wl.appendChild(mk('div', {}, '')).textContent = '• ' + w; }); host.appendChild(wl); }
     host.appendChild(mk('div', { 'class': 'caption' }, 'Tax is not included (the rate is a Hardwood Hub setting). On a sand-and-finish job the labor is the higher of the itemized labor and the minimum sanding charge.'));
   }
