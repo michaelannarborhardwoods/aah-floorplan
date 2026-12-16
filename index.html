@@ -4448,8 +4448,8 @@
     var isPre = function (p) { return p.finish === 'Prefinished' || p.construction === 'Bamboo'; };
     var unf = floors.some(function (x) { return !isPre(x.p); }), onlyPre = floors.length > 0 && !unf;
     var sanded = inSt('sanding'), finished = inSt('finish'), coated = inSt('sanding') || inSt('stain') || inSt('seal') || inSt('finish');
-    if (unf && !sanded) w.push({ t: 'Unfinished flooring needs sanding: add the sanding line.', fix: 'Unfinished Sand' });
-    if (unf && !finished) w.push({ t: 'Unfinished flooring needs finish: add the finish coats.' });
+    if (unf && !sanded) w.push({ t: 'Unfinished flooring needs sanding: add the sanding line.', tpl: 'b-newsf' });
+    if (unf && !finished) w.push({ t: 'Unfinished flooring needs finish: add the finish coats.', tpl: sanded ? 'b-newsf' : null });
     if (onlyPre && coated) w.push({ t: 'The flooring is prefinished, but the room has sanding, stain, seal or finish lines. Remove them unless you mean to sand and refinish it.' });
     if (!floors.length && sanded && !finished) w.push({ t: 'Sanding with no finish coats: add the finish.' });
     if (inSt('stain') && !sanded) w.push({ t: 'Stain needs a freshly sanded floor: add the sanding line.' });
@@ -4998,10 +4998,6 @@
     function it(sku, o) { return Object.assign({ sku: sku, swap: false }, o || {}); }
     return {
       templates: [
-        { id: 't1', name: 'New install, sand and finish', tier: '', phrases: ['new install', 'install sand and finish'], items: [
-          it('Grind seams & screw down subfloor'), it('2 1/4" RO S&B', { swap: true }), it('Install unfinished flooring standard unfinished'), it('Unfinished Sand'),
-          it('Dustless service'), it('Masterline waterbase 1K finish, per coat', { swap: true, coats: 3 }), it('Primed pine shoe moulding per ln. ft.', { swap: true }), it('Primed shoe installation')] },
-        { id: 't2', name: 'Refinish', tier: '', phrases: ['refinish'], items: [it('Standard sanding'), it('Dustless service'), it('Masterline waterbase 1K finish, per coat', { swap: true, coats: 3 })] },
         { id: 't3', name: 'Prefinished install', tier: '', phrases: ['prefinished install'], items: [
           it('Grind seams & screw down subfloor'), it('Somerset 3 1/4 inch white oak select natural', { swap: true }), it('Install prefinished flooring staple'),
           it('Primed pine shoe moulding per ln. ft.', { swap: true }), it('Primed shoe installation')] }],
@@ -5016,7 +5012,7 @@
         { w: ['fridge moving', 'move the fridge'], skus: ['Fridge Moving'] }, { w: ['stove moving', 'move the stove'], skus: ['Stove Moving'] },
         { w: ['standard install', 'install'], skus: ['Install unfinished flooring standard unfinished'], pre: 'Install prefinished flooring staple' },
         { w: ['glue assist'], skus: ['Install unfinished flooring Glue assist install >4"'], pre: 'Install prefinished glue assist >4"' },
-        { w: ['sand and finish', 'sand & finish', 'sand and refinish'], skus: ['Unfinished Sand', 'Masterline waterbase 1K finish, per coat'], coats: { 'Masterline waterbase 1K finish, per coat': 3 }, refinish: 'Standard sanding' },
+        { w: ['sand and finish', 'sand & finish', 'sand and refinish'], skus: ['Unfinished Sand', 'Dustless service', 'Pall-X Clear sealer, 1 coat', 'Pall-X Power finish, per coat'], coats: { 'Pall-X Power finish, per coat': 2 }, refinish: 'Standard sanding' },
         { w: ['dustless'], skus: ['Dustless service'] },
         { w: ['stain', 'staining', 'stained'], skus: ['Stain Duraseal colors'] },
         { w: ['clear sealer', 'seal coat'], skus: ['Pall-X Clear sealer, 1 coat'] }, { w: ['color sealer'], skus: ['Pall-X Color sealer, 1 coat'] },
@@ -5030,7 +5026,25 @@
         { w: ['floor protection', 'protect the floor'], skus: ['Apply protective cover to finished floor'] },
         { w: ['delivery'], skus: ['Delivery Charge 1st floor Ann Arbor Hardwoods up to 5k sq ft'] }] };
   }
-  function tplLoad() { try { var t = JSON.parse(localStorage.getItem('aahTemplates') || 'null'); if (t && Array.isArray(t.templates) && Array.isArray(t.words)) { TPL = t; return; } } catch (e) { /* default */ } TPL = tplDefault(); }
+  // AAH's standard sand-and-finish, built in on every device (Michael, Dec 2026). Stain, amberizer and other extras are add-ons on top.
+  function builtinTemplates() {
+    function it(sku, o) { return Object.assign({ sku: sku, swap: false }, o || {}); }
+    var finish = [it('Dustless service'), it('Pall-X Clear sealer, 1 coat'), it('Pall-X Power finish, per coat', { coats: 2, swap: true })];
+    return [
+      { id: 'b-refinish', builtin: true, name: 'Sand and finish (refinish)', tier: '', phrases: ['refinish', 'sand and finish', 'standard refinish'], items: [it('Standard sanding')].concat(finish) },
+      { id: 'b-newsf', builtin: true, name: 'Sand and finish (new unfinished floor)', tier: '', phrases: ['new floor sand and finish', 'sand and finish new'], items: [it('Unfinished Sand')].concat(JSON.parse(JSON.stringify(finish))) }];
+  }
+  function tplLoad() {
+    try { var t = JSON.parse(localStorage.getItem('aahTemplates') || 'null'); if (t && Array.isArray(t.templates) && Array.isArray(t.words)) TPL = t; } catch (e) { /* default */ }
+    if (!TPL) TPL = tplDefault();
+    TPL.templates = builtinTemplates().concat(TPL.templates.filter(function (T) { return !/^b-/.test(T.id || '') && T.id !== 't1' && T.id !== 't2'; }));   // built-ins always current; the old premade Masterline ones are gone
+    TPL.words.forEach(function (W) { if (W.w && W.w[0] === 'sand and finish' && W.coats && W.coats['Masterline waterbase 1K finish, per coat'] === 3) { var d = tplDefault().words.filter(function (x) { return x.w[0] === 'sand and finish'; })[0]; W.skus = d.skus; W.coats = d.coats; } });
+  }
+  function addTemplateLines(r, id) {                     // one tap: a built-in template's lines straight into the room (lines the room already has are skipped)
+    var T = builtinTemplates().filter(function (x) { return x.id === id; })[0]; if (!T) return;
+    T.items.forEach(function (ti) { var p = CATMAP[ti.sku]; if (!p || (r.products || []).some(function (ln) { return ln.sku === p.sku; })) return; addLine(r, p, ti.coats ? { quiet: true, coats: ti.coats } : { quiet: true }); });
+    prodSig = ''; render(); notifyChange();
+  }
   function tplSave() { try { localStorage.setItem('aahTemplates', JSON.stringify(TPL)); return true; } catch (e) { return false; } }
   tplLoad();
   var SPECIES_WORDS = [['white oak', 'White oak'], ['red oak', 'Red oak'], ['maple', 'Maple'], ['hickory', 'Hickory'], ['ash', 'Ash'], ['walnut', 'Walnut'], ['cherry', 'Cherry'],
@@ -5240,6 +5254,7 @@
     roomWarnings(r).forEach(function (w) {
       var d = mk('div', { 'class': 'pWarn' }); d.textContent = w.t;
       if (w.fix && CATMAP[w.fix]) { var b = mk('button'); b.textContent = 'Add ' + w.fix; b.addEventListener('click', function () { addLine(r, CATMAP[w.fix]); }); d.appendChild(b); }
+      if (w.tpl) { var tb = mk('button'); tb.textContent = 'Add sand and finish (sanding, dustless, clear sealer, 2 coats Pall-X Power)'; tb.addEventListener('click', function () { addTemplateLines(r, w.tpl); }); d.appendChild(tb); }
       wb.appendChild(d);
     });
     el('prodSearchHint').textContent = swapLine ? 'Pick the product to swap in for ' + ((prodOf(swapLine) || {}).sku || swapLine.sku) + '.' : '';
