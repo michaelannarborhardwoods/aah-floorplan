@@ -3155,7 +3155,7 @@
               dots: r.dots.map(function (d) { return { e: d.e, d: d.d }; }),
               openings: (r.openings || []).map(function (o) { return { e: o.e, d: o.d, w: o.w, kind: o.kind, door: o.door, pair: o.pair || undefined, mirror: o.mirror || undefined }; }),
               transitions: r.trans, vents: r.vents, vent_marks: (r.ventMarks || []).map(function (v) { return { x: v.x, y: v.y, a: v.a, sku: v.sku || undefined }; }), notes: (r.notes || []).map(function (n) { return { x: n.x, y: n.y, type: n.type, text: n.text || '', work_order: n.wo !== false, estimate: n.est !== false }; }), transition_marks: (r.transMarks || []).map(function (m) { return { e: m.e, d: m.d, w: m.w, sku: m.sku || undefined }; }),
-              products: (r.products || []).map(function (ln) { return { sku: ln.sku, part: ln.part, manual: !!ln.manual, qty: ln.qty, src: ln.src || null, waste: ln.waste, lo: ln.lo, hi: ln.hi, stage: ln.stage || null, link: ln.link || null, coats: ln.coats || undefined, snap: ln.snap }; }), template: r.tpl || null, no_auto_install: !!r.noAutoInstall, no_auto_pattern: !!r.noAutoPattern
+              products: (r.products || []).map(function (ln) { return { sku: ln.sku, part: ln.part, manual: !!ln.manual, qty: ln.qty, src: ln.src || null, waste: ln.waste, lo: ln.lo, hi: ln.hi, stage: ln.stage || null, link: ln.link || null, coats: ln.coats || undefined, snap: ln.snap }; }), template: r.tpl || null, no_auto_install: !!r.noAutoInstall, no_auto_pattern: !!r.noAutoPattern, no_auto_glue: !!r.noAutoGlue
             };
           })
         };
@@ -3229,7 +3229,7 @@
           transMarks: (Array.isArray(R.transition_marks) ? R.transition_marks : []).filter(function (m) { return m && Number.isInteger(m.e) && fin(m.d) && fin(m.w) && m.w > 0; }).map(function (m) { return { e: m.e, d: m.d, w: m.w, sku: typeof m.sku === 'string' ? m.sku.slice(0, 200) : undefined }; }),
           notes: (Array.isArray(R.notes) ? R.notes : []).filter(function (n) { return n && fin(n.x) && fin(n.y); }).map(function (n) { return { x: n.x, y: n.y, type: ['squeak', 'repair', 'other'].indexOf(n.type) >= 0 ? n.type : 'other', text: typeof n.text === 'string' ? n.text.slice(0, 300) : '', wo: n.work_order !== false, est: n.estimate !== false }; }),
           ventMarks: (Array.isArray(R.vent_marks) ? R.vent_marks : []).filter(function (v) { return v && fin(v.x) && fin(v.y) && fin(v.a); }).map(function (v) { return { x: v.x, y: v.y, a: v.a, sku: typeof v.sku === 'string' ? v.sku.slice(0, 200) : undefined }; }),
-          tpl: typeof R.template === 'string' ? R.template.slice(0, 80) : null, noAutoInstall: !!R.no_auto_install, noAutoPattern: !!R.no_auto_pattern,
+          tpl: typeof R.template === 'string' ? R.template.slice(0, 80) : null, noAutoInstall: !!R.no_auto_install, noAutoPattern: !!R.no_auto_pattern, noAutoGlue: !!R.no_auto_glue,
           products: (Array.isArray(R.products) ? R.products : []).filter(function (ln) { return ln && typeof ln.sku === 'string'; }).map(function (ln) {
             return { sku: ln.sku.slice(0, 200), part: ['room', 'field', 'border'].indexOf(ln.part) >= 0 ? ln.part : 'room', manual: !!ln.manual, qty: fin(ln.qty) ? ln.qty : 0,
               waste: fin(ln.waste) ? ln.waste : null, lo: fin(ln.lo) ? ln.lo : 0, hi: fin(ln.hi) ? ln.hi : 0,
@@ -4581,6 +4581,20 @@
     if (pre) return { sku: t === 'angled' ? INSTALL_SKUS.preAngle : wide ? INSTALL_SKUS.preGlue : INSTALL_SKUS.pre, why: (t === 'angled' ? 'angled' : wide ? '5" and wider' : 'standard') + ' prefinished' };
     return { sku: wide ? INSTALL_SKUS.unfGlue : INSTALL_SKUS.unf, why: (wide ? '5" and wider' : 'standard') + ' unfinished' + (t === 'angled' ? ' (no angled unfinished install item in the catalog)' : ''), note: t === 'angled' ? 'No angled install item for unfinished flooring in the catalog: using the standard one.' : '' };
   }
+  // the glue goes with the install method: glue assist = R850T tubes (17 / board width per 100 sq ft), full glue-down = Quantum Flow pails (240 sq ft each); nail or staple = none
+  function glueProduct(use) { var hit = null; CAT.forEach(function (p) { if (!hit && p.glueUse === use) hit = p; }); return hit; }
+  function glueFor(r) {
+    var inst = (r.products || []).map(prodOf).filter(function (p) { return p && p.category === 'labor' && /^install/i.test(p.sku); })[0];
+    if (!inst) return null;
+    var use = /full glue|glue down/i.test(inst.sku) ? 'full' : /glue assist/i.test(inst.sku) ? 'assist' : null; if (!use) return null;
+    var gp = glueProduct(use), fl = null; if (!gp) return null;
+    (r.products || []).forEach(function (ln) { var q = prodOf(ln); if (!fl && isFlooring(q) && ln.part !== 'border') fl = { p: q, ln: ln }; });
+    if (!fl) return null;
+    var sf = partArea(r, fl.ln.part), qty;
+    if (use === 'assist') { if (!(fl.p.width > 0)) return { p: gp, qty: 0, why: 'board width missing on ' + fl.p.sku }; qty = Math.ceil(sf * (+gp.tubesPer100In || 17) / fl.p.width / 100); }
+    else qty = Math.ceil(sf / (+gp.sfPerPail || 240));
+    return { p: gp, qty: qty, why: use === 'assist' ? Math.round(sf) + ' sq ft of ' + fmtIn(fl.p.width) + ' boards' : Math.round(sf) + ' sq ft at ' + (+gp.sfPerPail || 240) + ' sq ft per pail' };
+  }
   function isInstallSku(sku) { return Object.keys(INSTALL_SKUS).some(function (k) { return k !== 'pattern' && INSTALL_SKUS[k] === sku; }); }
   function syncLinks(r) {                                // keep the linked install line and pattern add-on in step with the flooring and layout
     if (!r || !r.products || !r.products.length || !CAT.length) return false;
@@ -4593,6 +4607,12 @@
     var lp = r.products.filter(function (ln) { return ln.link === 'pattern'; })[0];
     if (pat && !lp && CATMAP[INSTALL_SKUS.pattern] && !r.products.some(function (ln) { return ln.sku === INSTALL_SKUS.pattern; }) && !r.noAutoPattern) { r.products.push({ sku: INSTALL_SKUS.pattern, part: 'field', manual: false, qty: 0, src: null, waste: null, lo: 0, hi: 0, snap: snapOf(CATMAP[INSTALL_SKUS.pattern]), stage: null, link: 'pattern' }); changed = true; }
     if (!pat && lp) { r.products.splice(r.products.indexOf(lp), 1); changed = true; }
+    var gl = r.products.filter(function (ln) { return ln.link === 'glue'; })[0], g = glueFor(r);
+    if (g && g.qty > 0) {
+      if (gl && gl.sku !== g.p.sku) { gl.sku = g.p.sku; gl.snap = snapOf(g.p); changed = true; }
+      if (gl && +gl.qty !== g.qty) { gl.qty = g.qty; changed = true; }
+      if (!gl && !r.noAutoGlue && !r.products.some(function (ln) { return ln.sku === g.p.sku; })) { r.products.push({ sku: g.p.sku, part: 'room', manual: true, qty: g.qty, src: null, waste: null, lo: 0, hi: 0, snap: snapOf(g.p), stage: null, link: 'glue' }); changed = true; }
+    } else if (gl) { r.products.splice(r.products.indexOf(gl), 1); changed = true; }
     return changed;
   }
   function lineStage(ln) { return ln.stage || stageOf(prodOf(ln)); }
@@ -5242,7 +5262,7 @@
       prodSig = ''; renderProducts(r);
     });
     var rm = mk('button', { 'class': 'danger' }); rm.textContent = 'Remove';
-    rm.addEventListener('click', function () { if (swapLine === ln) swapLine = null; if (ln.link === 'install') r.noAutoInstall = true; if (ln.link === 'pattern') r.noAutoPattern = true; r.products.splice(i, 1); ch(); });
+    rm.addEventListener('click', function () { if (swapLine === ln) swapLine = null; if (ln.link === 'install') r.noAutoInstall = true; if (ln.link === 'pattern') r.noAutoPattern = true; if (ln.link === 'glue') r.noAutoGlue = true; r.products.splice(i, 1); ch(); });
     act.appendChild(sw); act.appendChild(rm);
     d.appendChild(act);
     if (ln.link) { var lk = mk('div', { 'class': 'caption' }); lk.textContent = ln.link === 'install' ? 'Follows the flooring and layout: ' + ((installFor(r) || {}).why || '') + '. Swapping it stops that.' : 'Added because the layout is ' + r.layout.type + '. Goes away if the layout changes.'; d.insertBefore(lk, act); }
