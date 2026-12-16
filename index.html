@@ -4498,8 +4498,9 @@
     Q.mat = 0; Q.lab = 0; Q.fr = 0; Q.sub = 0; Q.hourLo = 0; Q.hourHi = 0;   // totals from the lines, so the screen, the PDF and the Hub agree
     Q.lines.forEach(function (l) {
       var a = Math.round(+(+l.quantity || 0).toFixed(2) * (+l.price || 0) * 100) / 100, lb = lineLabor(l);
-      if (l.allowance) { Q.hourLo += a; Q.hourHi += a; }
-      else if (l.cat === 'freight') Q.fr += a; else if (l.cat === 'subcontracted') Q.sub += a; else { Q.lab += lb; Q.mat += a - lb; }
+      if (l.cat === 'subcontracted') Q.sub += a;   // a sub's hourly line (movers' extra hour) still counts as subcontracted
+      else if (l.allowance) { Q.hourLo += a; Q.hourHi += a; }
+      else if (l.cat === 'freight') Q.fr += a; else { Q.lab += lb; Q.mat += a - lb; }
     });
     Q.total = Q.mat + Q.lab + Q.fr + Q.sub; return Q;
   }
@@ -6155,7 +6156,7 @@
       var a = Math.round(+(+l.quantity || 0).toFixed(2) * (+l.price || 0) * 100) / 100, k = l.level + '\u0001' + l.room;   // same math as the PDF lines
       if (l.box_rounding) { D.round += a; D.mat += a; return; }
       RS[k] = (RS[k] || 0) + a; var sp = RX[k] || (RX[k] = { mat: 0, lab: 0, hour: 0, fr: 0 });
-      var lb = lineLabor(l); if (l.allowance) { D.hour += a; sp.hour += a; } else if (l.cat === 'freight') { D.fr += a; sp.fr += a; } else if (l.cat === 'subcontracted') { D.sub += a; sp.sub = (sp.sub || 0) + a; } else { D.lab += lb; sp.lab += lb; D.mat += a - lb; sp.mat += a - lb; }
+      var lb = lineLabor(l); if (l.cat === 'subcontracted') { D.sub += a; sp.sub = (sp.sub || 0) + a; } else if (l.allowance) { D.hour += a; sp.hour += a; } else if (l.cat === 'freight') { D.fr += a; sp.fr += a; } else { D.lab += lb; sp.lab += lb; D.mat += a - lb; sp.mat += a - lb; }
     });
     function roomLo(L, R) { return RS[L.name + '\u0001' + R.name] || 0; }
     function roomSplit(L, R) { return RX[L.name + '\u0001' + R.name] || { mat: 0, lab: 0, hour: 0, fr: 0 }; }
