@@ -4467,7 +4467,7 @@
   function allRoomsOf(lv) { return (lv.rooms || []).filter(function (r) { return r.closed && r.walls.length >= 2; }); }
   // room options: each room can hold up to 3 flooring options. The estimate prices the default one; every other option is priced as a whole
   // job (box rounding and minimums included) so the client sees the true difference.
-  var OPT_OVR = null;
+  var OPT_OVR = null, hubSend = null;
   function eachOptRoom(fn) { levels.forEach(function (lv) { allRoomsOf(lv).forEach(function (r) { if (r.opts && r.opts.length > 1) fn(r, lv); }); }); }
   function quoteOf() {
     saveLevelState();
@@ -6192,6 +6192,21 @@
     if (dlNs && dlNs.save) { dlNs.save({ filename: name, data: blob }).then(function () { done && done(true); }, function (e) { if (e && /cancel|declin|abort/i.test(String(e.code || e.message || e))) { done && done(false, 'cancelled'); } else plain(); }); }
     else plain();
   }
+  function hubEstimateData(M) {                        // the Send to Hub payload: the estimate as data plus its PDF
+    if (el('pdfPlan').checked) { try { M.plans = planShots(); } catch (e) { M.plans = []; } }
+    var bytes = estimatePdf(M), bin = '';
+    for (var i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+    var rooms = M.sum.map(function (s) { return { name: s.name, level: s.level || '', area: +s.area || 0, material: s.mat, labor: s.lab, total: s.tot, color: s.color, notes: M.notesByRoom[(s.level || '') + '\u0001' + s.name] || [] }; });
+    var data = {
+      format: 'aah-hub-estimate', version: 1, madeAt: new Date().toISOString(), tool: 'AAH Floorplan',
+      customer: { name: M.cust, address: M.addr, phone: M.phone, email: M.email }, title: M.title,
+      lineItems: M.items, totals: M.totals, rooms: rooms,
+      options: M.optionsData.map(function (O) { return { level: O.level, room: O.room, options: O.options.map(function (o) { return { name: o.name, isDefault: !!o.isDefault, total: Math.round(o.total * 100) / 100, diff: o.diff, warns: o.warns || [], lines: o.lines || [] }; }) }; }),
+      otherNotes: M.orphanNotes || [],
+      pdf: { name: pdfFileName(M), base64: btoa(bin) }
+    };
+    return data;
+  }
   function pdfFileName(M) {
     var base = (M.cust || M.title || 'floorplan-takeoff').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'floorplan-takeoff';
     var d = new Date(), pad = function (n) { return ('0' + n).slice(-2); };
@@ -6580,19 +6595,14 @@
     // fills the estimate without reading the PDF. The Hub's New estimate → "Import from floor plan" takes this file.
     el('qHub').addEventListener('click', function () {
       var msg = el('pdfMsgQ'), M = estimateModel();
+      if (hubSend) {                                       // running inside the Hub: the Hub saves it on this floor plan, no file
+        if (!M.count) { msg.textContent = 'Add products to the rooms first.'; return; }
+        msg.textContent = 'Sending to the Hub…';
+        Promise.resolve().then(function () { return hubSend(hubEstimateData(M)); }).then(function (r) { msg.textContent = (r && r.message) || 'Sent to the Hub.'; }, function (e) { msg.textContent = 'Not sent: ' + ((e && e.message) || 'the Hub did not answer') + '.'; });
+        return;
+      }
       if (!M.count) { msg.textContent = 'Add products to the rooms first.'; return; }
-      if (el('pdfPlan').checked) { try { M.plans = planShots(); } catch (e) { M.plans = []; } }
-      var bytes = estimatePdf(M), bin = '';
-      for (var i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
-      var rooms = M.sum.map(function (s) { return { name: s.name, level: s.level || '', area: +s.area || 0, material: s.mat, labor: s.lab, total: s.tot, color: s.color, notes: M.notesByRoom[(s.level || '') + '\u0001' + s.name] || [] }; });
-      var data = {
-        format: 'aah-hub-estimate', version: 1, madeAt: new Date().toISOString(), tool: 'AAH Floorplan',
-        customer: { name: M.cust, address: M.addr, phone: M.phone, email: M.email }, title: M.title,
-        lineItems: M.items, totals: M.totals, rooms: rooms,
-        options: M.optionsData.map(function (O) { return { level: O.level, room: O.room, options: O.options.map(function (o) { return { name: o.name, isDefault: !!o.isDefault, total: Math.round(o.total * 100) / 100, diff: o.diff, warns: o.warns || [], lines: o.lines || [] }; }) }; }),
-        otherNotes: M.orphanNotes || [],
-        pdf: { name: pdfFileName(M), base64: btoa(bin) }
-      };
+      var data = hubEstimateData(M);
       var name = pdfFileName(M).replace(/\.pdf$/, '') + '.hub.json';
       saveFile(name, new Blob([JSON.stringify(data)], { type: 'application/json' }), function (ok, why) { msg.textContent = ok ? 'Saved ' + name + ': in the Hub, New estimate → Import from floor plan.' : why === 'cancelled' ? 'Not saved.' : 'Could not save the file here.'; setTimeout(function () { msg.textContent = ''; }, 9000); });
     });
@@ -6630,7 +6640,7 @@
   function renderCatInfo(extra) {
     var ci = el('catInfo'); if (!ci) return;
     ci.style.color = '';
-    ci.textContent = CAT.length ? 'Catalog: ' + CAT.filter(function (p) { return !p.madeHere; }).length + ' products' + (CATINFO && CATINFO.name ? ' from ' + CATINFO.name : '') + ', kept in this browser only.' + (extra || '') : 'No product catalog loaded on this device.';
+    ci.textContent = CAT.length ? 'Catalog: ' + CAT.filter(function (p) { return !p.madeHere; }).length + ' products' + (CATINFO && CATINFO.name ? ' from ' + CATINFO.name : '') + (CATINFO && CATINFO.hub ? ', loaded from the Hub.' : ', kept in this browser only.') + (extra || '') : 'No product catalog loaded on this device.';
     var np = newProds();
     if (np.length) {                                      // products made in this tool: download them so they can go into the master catalog
       var b = mk('button', { style: 'margin-left:8px' }); b.textContent = 'Download ' + np.length + ' new product' + (np.length > 1 ? 's' : '');
@@ -7189,7 +7199,11 @@
     getPlan: serialize,                                  // full editable plan, includes the report
     getReport: planData,                                 // areas and perimeters per room, level and project
     loadPlan: function (obj) { deserialize(obj); render(); },
-    onChange: function (fn) { if (typeof fn === 'function') changeCbs.push(fn); }
+    onChange: function (fn) { if (typeof fn === 'function') changeCbs.push(fn); },
+    // The Hub's Floor Plans module: products from the Hub, Send to Hub straight into the Hub, job details filled in.
+    loadCatalog: function (list, info) { if (Array.isArray(list) && list.length) { catLoad(list, info || { name: 'Hardwood Hub', hub: true }); prodSig = ''; renderCatInfo(''); render(); } },
+    onSendToHub: function (fn) { hubSend = typeof fn === 'function' ? fn : null; },
+    fillEstimateInfo: function (o) { Object.keys(EST_FIELDS).forEach(function (k) { var e = el(EST_FIELDS[k]); if (e && !String(e.value || '').trim() && o && o[k]) e.value = String(o[k]).slice(0, 300); }); }
   };
   window.__sketch = {
     screenOf: function (x, y) { var q = toScreen({ x: x, y: y }), c = el('plan').getBoundingClientRect(); return { x: q.x + c.left, y: q.y + c.top }; },
