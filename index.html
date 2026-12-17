@@ -4478,10 +4478,11 @@
       Q.options = [];
       eachOptRoom(function (r, lv) {
         var base = Q.total + (Q.hourLo || 0), list = r.opts.map(function (o, k) {
-          if (k === (r.optDef || 0)) return { name: o.name, k: k, isDefault: true, total: base, diff: 0 };
-          OPT_OVR = { id: r.id, k: k }; var t;
-          var ow = []; try { var Qk = quoteOf(); t = Qk.total + (Qk.hourLo || 0); Qk.levels.forEach(function (L) { L.rooms.forEach(function (R) { if (R.name === r.name && L.name === lv.name) ow = R.warns.map(function (w) { return w.t; }); }); }); } finally { OPT_OVR = null; }
-          return { name: o.name, k: k, isDefault: false, total: t, diff: Math.round((t - base) * 100) / 100, warns: ow };
+          function roomLines(QQ) { return QQ.lines.filter(function (l) { return !l.box_rounding && l.level === lv.name && l.room === r.name; }).map(function (l) { return { sku: l.sku, description: l.description || '', quantity: +(+l.quantity || 0).toFixed(2), unit: l.unit || '', price: Math.round((+l.price || 0) * 100) / 100, type: l.cat || '' }; }); }   // the room's own lines under this option, for the Hub's client options page
+          if (k === (r.optDef || 0)) return { name: o.name, k: k, isDefault: true, total: base, diff: 0, lines: roomLines(Q) };
+          OPT_OVR = { id: r.id, k: k }; var t, ol = [];
+          var ow = []; try { var Qk = quoteOf(); t = Qk.total + (Qk.hourLo || 0); ol = roomLines(Qk); Qk.levels.forEach(function (L) { L.rooms.forEach(function (R) { if (R.name === r.name && L.name === lv.name) ow = R.warns.map(function (w) { return w.t; }); }); }); } finally { OPT_OVR = null; }
+          return { name: o.name, k: k, isDefault: false, total: t, diff: Math.round((t - base) * 100) / 100, warns: ow, lines: ol };
         });
         Q.options.push({ level: lv.name, room: r.name, roomId: r.id, options: list });
       });
@@ -5913,7 +5914,7 @@
     var Q = quoteOf();
     function r2(v) { return Math.round((+v || 0) * 100) / 100; }
     var taxPct = Math.max(0, parseFloat((el('pdfTax') || {}).value) || 0);
-    var M = { cust: (el('pdfCust') || {}).value || '', addr: (el('pdfAddr') || {}).value || '', phone: (el('pdfPhone') || {}).value || '', email: (el('pdfEmail') || {}).value || '', title: (el('pdfName') || {}).value || '', rows: [], count: Q.lines.length };
+    var M = { cust: (el('pdfCust') || {}).value || '', addr: (el('pdfAddr') || {}).value || '', phone: (el('pdfPhone') || {}).value || '', email: (el('pdfEmail') || {}).value || '', title: (el('pdfName') || {}).value || '', rows: [], items: [], count: Q.lines.length };
     var d = new Date(); M.date = (d.getMonth() + 1) + '/' + d.getDate() + '/' + d.getFullYear();
     var groups = [], cur = null, colOf = {}, areaOf = {};
     Q.levels.forEach(function (L) { L.rooms.forEach(function (R) { colOf[L.name + '\u0001' + R.name] = R.color; areaOf[L.name + '\u0001' + R.name] = R.area; }); });
@@ -5943,6 +5944,7 @@
         var desc = l.description || '';
         if (l.allowance) desc = (desc ? desc + '. ' : '') + (l.hours_low === l.hours_high ? l.hours_low + ' estimated hours, included in this estimate' : l.hours_low + ' to ' + l.hours_high + ' estimated hours; ' + (+l.quantity) + ' hours included in this estimate') + '. Actual hours may vary';
         if (l.waste_pct !== undefined && !l.box_rounding) desc = (desc ? desc + '. ' : '') + (+l.net_sqft).toFixed(1) + ' sq ft net + ' + l.waste_pct + ' pct waste';
+        M.items.push({ room: g.room || 'Room', level: g.level || '', sku: l.sku + (l.part ? ' (' + l.part + ')' : ''), description: desc, quantity: qty, unit: l.unit || '', price: r2(l.price), amount: amt, type: l.allowance ? 'allowance' : (l.cat || ''), step: l.step || '' });
         M.rows.push({ t: 'item', item: l.sku + (l.part ? ' (' + l.part + ')' : ''), desc: desc, qty: l.unit === 'EA' || l.unit === 'HR' ? String(+qty.toFixed(2)) : qty.toFixed(2), unit: l.unit || '', price: money(r2(l.price)), amount: money(amt), color: gc });
       });
       if (!isFl && noteOf[g.key] && !noteDone[g.key]) { noteDone[g.key] = 1; M.rows.push({ t: 'note', lines: noteOf[g.key], color: gc }); }
@@ -5967,6 +5969,8 @@
     if (DS.amt > 0) M.rows.push({ t: 'tot', label: DS.label, amount: money(DS.amt) });   // printed as a positive amount; the Hub subtracts it
     M.rows.push({ t: 'tot', label: 'Tax ' + taxPct + '%', amount: money(tax) });
     M.rows.push({ t: 'tot', label: 'Total', amount: money(r2(mat + lab + frt + subc - DS.amt + tax)) });
+    M.totals = { lines: grand, material: mat, labor: lab, freight: frt, subcontracted: subc, discount: r2(DS.amt), discountLabel: DS.amt > 0 ? DS.label : '', boxRounding: r2(M.round || 0), taxPct: taxPct, tax: tax, total: r2(mat + lab + frt + subc - DS.amt + tax) };
+    M.optionsData = Q.options || []; M.notesByRoom = noteOf;
     return M;
   }
   var HELV = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
@@ -6421,7 +6425,7 @@
     put('stairs', [el('stairsCard')]);
     var scl = mk('label', { 'class': 'row', style: 'gap:6px' }, '<input type="checkbox" id="showScopes" checked> <span>Show the scope letters legend on the plan</span>');
     put('view', [scl, el('roomsCard'), el('tips')]);
-    var qh = mk('div', { 'class': 'row', style: 'gap:6px' }, '<button id="qCosts">Show my costs</button><button id="qCsv">Copy lines (CSV)</button><button id="qPdf" class="primary">Save as PDF</button><span id="pdfMsgQ" class="caption"></span>');
+    var qh = mk('div', { 'class': 'row', style: 'gap:6px' }, '<button id="qCosts">Show my costs</button><button id="qCsv">Copy lines (CSV)</button><button id="qPdf" class="primary">Save as PDF</button><button id="qHub" class="primary">Send to Hub</button><span id="pdfMsgQ" class="caption"></span>');
     var qp = mk('div', { 'class': 'card', id: 'pdfInfo', style: 'display:grid;gap:6px;margin:8px 0' },
       '<b>For the PDF</b>' +
       '<label class="row" style="gap:6px">Customer <input id="pdfCust" type="text" autocomplete="off" style="flex:1"></label>' +
@@ -6432,7 +6436,7 @@
       '<label class="row" style="gap:6px">Sales tax % on materials <input id="pdfTax" type="number" step="0.01" min="0" value="6" style="width:90px"></label>' +
       '<label class="row" style="gap:6px">Labor discount <input id="pdfDisc" type="text" autocomplete="off" placeholder="$500 or 10%" style="width:120px"> <input id="pdfDiscWhy" type="text" autocomplete="off" placeholder="Reason (optional)" style="flex:1"></label><span class="caption" id="pdfDiscMsg"></span>' +
       '<label class="row" style="gap:6px">Material discount <input id="pdfMatDisc" type="text" autocomplete="off" placeholder="$200 or 5%" style="width:120px"> <span class="caption">lowers the sales tax on the discounted material</span></label><span class="caption" id="pdfMatDiscMsg"></span>' +
-      '<span class="caption">Tax is on material lines only (not labor, labor and materials, or freight). The PDF is laid out like a Measure Square estimate: attach it to the estimate in Hardwood Hub and it reads the lines and totals.</span>');
+      '<span class="caption">Tax is on material lines only (not labor, labor and materials, or freight). The PDF is laid out like a Measure Square estimate: attach it to the estimate in Hardwood Hub and it reads the lines and totals. Send to Hub saves one file with the lines, options and totals as data plus this PDF: in the Hub, New estimate → Import from floor plan.</span>');
     put('quote', [qh, mk('div', { id: 'qAdd' }), qp, mk('div', { id: 'quoteBody' })]);
     el('panel-quote').classList.add('wide');
     put('templates', [mk('div', { id: 'tplBody' })]); el('panel-templates').classList.add('wide');
@@ -6571,6 +6575,26 @@
       if (el('pdfPlan').checked) { try { M.plans = planShots(); } catch (e) { M.plans = []; msg.textContent = 'Could not draw the floor plan; the PDF has the estimate only.'; } }
       var blob = new Blob([estimatePdf(M)], { type: 'application/pdf' });
       saveFile(name, blob, function (ok, why) { msg.textContent = ok ? 'Saved ' + name : why === 'cancelled' ? 'Not saved.' : 'Could not save the PDF here.'; setTimeout(function () { msg.textContent = ''; }, 6000); });
+    });
+    // Send to Hub: one file with the estimate as data (rooms, lines, options, totals) plus the same PDF, so the Hub
+    // fills the estimate without reading the PDF. The Hub's New estimate → "Import from floor plan" takes this file.
+    el('qHub').addEventListener('click', function () {
+      var msg = el('pdfMsgQ'), M = estimateModel();
+      if (!M.count) { msg.textContent = 'Add products to the rooms first.'; return; }
+      if (el('pdfPlan').checked) { try { M.plans = planShots(); } catch (e) { M.plans = []; } }
+      var bytes = estimatePdf(M), bin = '';
+      for (var i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+      var rooms = M.sum.map(function (s) { return { name: s.name, level: s.level || '', area: +s.area || 0, material: s.mat, labor: s.lab, total: s.tot, color: s.color, notes: M.notesByRoom[(s.level || '') + '\u0001' + s.name] || [] }; });
+      var data = {
+        format: 'aah-hub-estimate', version: 1, madeAt: new Date().toISOString(), tool: 'AAH Floorplan',
+        customer: { name: M.cust, address: M.addr, phone: M.phone, email: M.email }, title: M.title,
+        lineItems: M.items, totals: M.totals, rooms: rooms,
+        options: M.optionsData.map(function (O) { return { level: O.level, room: O.room, options: O.options.map(function (o) { return { name: o.name, isDefault: !!o.isDefault, total: Math.round(o.total * 100) / 100, diff: o.diff, warns: o.warns || [], lines: o.lines || [] }; }) }; }),
+        otherNotes: M.orphanNotes || [],
+        pdf: { name: pdfFileName(M), base64: btoa(bin) }
+      };
+      var name = pdfFileName(M).replace(/\.pdf$/, '') + '.hub.json';
+      saveFile(name, new Blob([JSON.stringify(data)], { type: 'application/json' }), function (ok, why) { msg.textContent = ok ? 'Saved ' + name + ': in the Hub, New estimate → Import from floor plan.' : why === 'cancelled' ? 'Not saved.' : 'Could not save the file here.'; setTimeout(function () { msg.textContent = ''; }, 9000); });
     });
     renderCatInfo('');
     el('iClose').addEventListener('click', function () { selectedId = null; render(); });
