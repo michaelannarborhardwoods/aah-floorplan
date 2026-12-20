@@ -3174,12 +3174,12 @@
     };
   }
   function fin(v) { return typeof v === 'number' && isFinite(v); }
-  function serLine(ln) { return { sku: ln.sku, part: ln.part, manual: !!ln.manual, qty: ln.qty, src: ln.src || null, waste: ln.waste, lo: ln.lo, hi: ln.hi, stage: ln.stage || null, link: ln.link || null, coats: ln.coats || undefined, vent_pattern: ln.ventPattern || undefined, vent_finish: ln.ventFinish || undefined, snap: ln.snap }; }
+  function serLine(ln) { return { sku: ln.sku, part: ln.part, manual: !!ln.manual, qty: ln.qty, src: ln.src || null, waste: ln.waste, lo: ln.lo, hi: ln.hi, stage: ln.stage || null, link: ln.link || null, coats: ln.coats || undefined, vent_pattern: ln.ventPattern || undefined, vent_finish: ln.ventFinish || undefined, thick: ln.thick || undefined, trowel: ln.trowel || undefined, glue_pick: ln.gluePick || undefined, snap: ln.snap }; }
   function loadLines(arr) {
     return (Array.isArray(arr) ? arr : []).filter(function (ln) { return ln && typeof ln.sku === 'string'; }).map(function (ln) {
       return { sku: ln.sku.slice(0, 200), part: ['room', 'field', 'border'].indexOf(ln.part) >= 0 ? ln.part : 'room', manual: !!ln.manual, qty: fin(ln.qty) ? ln.qty : 0,
         waste: fin(ln.waste) ? ln.waste : null, lo: fin(ln.lo) ? ln.lo : 0, hi: fin(ln.hi) ? ln.hi : 0,
-        src: typeof ln.src === 'string' && /^(doors(:(standard|solid core|bifold))?|trans|vents)$/.test(ln.src) ? ln.src : null, stage: typeof ln.stage === 'string' && STAGE_NAME[ln.stage] ? ln.stage : null, link: ['install', 'pattern', 'glue'].indexOf(ln.link) >= 0 ? ln.link : null, coats: fin(ln.coats) && ln.coats >= 1 && ln.coats <= 10 ? Math.round(ln.coats) : undefined, ventPattern: VENT_PATTERNS.indexOf(ln.vent_pattern) >= 0 ? ln.vent_pattern : undefined, ventFinish: VENT_FINISHES.indexOf(ln.vent_finish) >= 0 ? ln.vent_finish : undefined, snap: ln.snap && typeof ln.snap === 'object' && typeof ln.snap.sku === 'string' ? ln.snap : null };
+        src: typeof ln.src === 'string' && /^(doors(:(standard|solid core|bifold))?|trans|vents)$/.test(ln.src) ? ln.src : null, stage: typeof ln.stage === 'string' && STAGE_NAME[ln.stage] ? ln.stage : null, link: ['install', 'pattern', 'glue'].indexOf(ln.link) >= 0 ? ln.link : null, coats: fin(ln.coats) && ln.coats >= 1 && ln.coats <= 10 ? Math.round(ln.coats) : undefined, ventPattern: VENT_PATTERNS.indexOf(ln.vent_pattern) >= 0 ? ln.vent_pattern : undefined, ventFinish: VENT_FINISHES.indexOf(ln.vent_finish) >= 0 ? ln.vent_finish : undefined, thick: fin(ln.thick) && ln.thick > 0 && ln.thick <= 2 ? ln.thick : undefined, trowel: typeof ln.trowel === 'string' && trowelByName(ln.trowel) ? ln.trowel : undefined, gluePick: typeof ln.glue_pick === 'string' ? ln.glue_pick.slice(0, 200) : undefined, snap: ln.snap && typeof ln.snap === 'object' && typeof ln.snap.sku === 'string' ? ln.snap : null };
     });
   }
   function loadOptions(R, room) {                        // a room's flooring options: room.products is always the option being edited
@@ -4352,7 +4352,7 @@
   try { var cs0 = localStorage.getItem('aahCatalog'); if (cs0) { var cj0 = JSON.parse(cs0); catLoad(cj0.items || [], cj0.info); } } catch (e) { /* no saved catalog */ }
   function catSave() { try { localStorage.setItem('aahCatalog', JSON.stringify({ items: CAT.filter(function (p) { return !p.madeHere; }), info: CATINFO })); return true; } catch (e) { return false; } }   // products made here are kept on their own
   function prodOf(ln) { return CATMAP[ln.sku] || ln.snap || null; }   // the line keeps a copy, so a plan opens with its prices even without the catalog
-  function snapOf(p) { var s = {}; ['sku', 'sheet', 'path', 'unit', 'sell', 'cost', 'upb', 'box', 'width', 'minLen', 'maxLen', 'species', 'construction', 'finish', 'category', 'hourly', 'pending', 'note', 'pendingName', 'laborPart', 'desc', 'perCoat', 'bareFirstCoat', 'firstCoatSell', 'firstCoatCost', 'firstCoatLabor', 'addCoatSell', 'addCoatCost', 'stage', 'workType', 'materialGroup', 'repairOf', 'repairSf', 'added'].forEach(function (k) { if (p[k] !== undefined) s[k] = p[k]; }); return s; }
+  function snapOf(p) { var s = {}; ['sku', 'sheet', 'path', 'unit', 'sell', 'cost', 'upb', 'box', 'width', 'thick', 'container', 'galPerPail', 'tubesPerTub', 'tubesPer100In', 'minLen', 'maxLen', 'species', 'construction', 'finish', 'category', 'hourly', 'pending', 'note', 'pendingName', 'laborPart', 'desc', 'perCoat', 'bareFirstCoat', 'firstCoatSell', 'firstCoatCost', 'firstCoatLabor', 'addCoatSell', 'addCoatCost', 'stage', 'workType', 'materialGroup', 'repairOf', 'repairSf', 'added'].forEach(function (k) { if (p[k] !== undefined) s[k] = p[k]; }); return s; }
   function isFlooring(p) { return !!p && p.sheet === 'Wood' && p.unit === 'SF'; }
   // Top Step vents: the catalog text is written for the office, so a client gets a plain description instead.
   // The estimate and the Hub get "Top Step vent, size, pattern, finish"; pattern and finish are picked on the product line.
@@ -4453,7 +4453,7 @@
     floors.forEach(function (x) {
       if ((x.p.width || 0) >= 5 && !has(/glue assist|glue down|full glue/i))
         w.push({ t: x.p.sku + ' is ' + fmtIn(x.p.width) + ' wide: 5" and wider needs glue-assist install and glue.', fix: x.p.finish === 'Prefinished' ? 'Install prefinished glue assist >4"' : 'Install unfinished flooring Glue assist install >4"' });
-      if ((x.p.width || 0) >= 5 && !ls.some(function (y) { return y.p && (/adhesives/i.test(y.p.path || '') || y.p.sku === 'Hardwood flooring glue'); })) w.push({ t: 'Add the glue: search "glue" and pick the adhesive for this install.' });
+      if ((x.p.width || 0) >= 5 && !ls.some(function (y) { return y.p && (/adhesives/i.test(y.p.path || '') || y.p.sku === 'Hardwood flooring glue' || stageOf(y.p) === 'adhesive'); })) w.push({ t: 'Add the glue: search "glue" and pick the adhesive for this install.' });
       if (!x.p.upb && !x.p.exactOrder) w.push({ t: x.p.sku + ': box size not in the catalog, so the order is in sq ft, not whole boxes.' });
     });
     floors.forEach(function (x) {
@@ -4475,8 +4475,10 @@
     if (has(/hand sand prep/i) && !inSt('stain') && !(st.finish || []).some(function (p) { return /oil/i.test(p.sku); })) w.push({ t: 'Hand sand prep is for stain or oil: add the stain or oil, or remove the prep.' });
     if (floors.length && !inSt('install')) w.push({ t: 'Flooring with no install labor: add the install.' });
     if (!floors.length && (st.install || []).some(function (p) { return /^install (un|pre)finished/i.test(p.sku); })) w.push({ t: 'Install labor but no flooring: add the flooring, or note that the customer supplies it.' });
-    if ((st.install || []).some(function (p) { return /glue down|full glue|glue assist|glue t&g/i.test(p.sku); }) && !ls.some(function (x) { return x.p && (/adhesives/i.test(x.p.path || '') || x.p.sku === 'Hardwood flooring glue'); }) && !w.some(function (x) { return /Add the glue itself/.test(x.t); }))
+    if ((st.install || []).some(function (p) { return /glue down|full glue|glue assist|glue t&g/i.test(p.sku); }) && !ls.some(function (x) { return x.p && (/adhesives/i.test(x.p.path || '') || x.p.sku === 'Hardwood flooring glue' || stageOf(x.p) === 'adhesive'); }) && !w.some(function (x) { return /Add the glue itself/.test(x.t); }))
       w.push({ t: 'Glue install with no glue: add the adhesive.' });
+    var gw = glueLine(r) ? glueFor(r) : null;          // full glue-down: the trowel check goes to the office
+    if (gw && gw.notes) gw.notes.filter(function (n) { return /check with Bona|use the /.test(n); }).forEach(function (n) { w.push({ t: 'Full glue-down: ' + n + '.' }); });
     if (floors.length && (r.layout.type === 'herringbone' || r.layout.type === 'chevron') && !has(/herringbone\/ chevron pattern add on/i)) w.push({ t: 'Pattern install: add the pattern labor add-on.', fix: 'Herringbone/ chevron pattern add on' });
     if (borderInfo(r) && !(r.products || []).some(function (ln) { return ln.part === 'border'; })) w.push({ t: 'This room has a border: add its products and set them to Border.' });
     if (floors.length && r.layout.angle === null && !isPattern(r.layout.type)) w.push({ t: 'Set the board direction (Install layout and border).' });
@@ -4642,36 +4644,71 @@
     if (pre) return { sku: t === 'angled' ? INSTALL_SKUS.preAngle : wide ? INSTALL_SKUS.preGlue : INSTALL_SKUS.pre, why: (t === 'angled' ? 'angled' : wide ? '5" and wider' : 'standard') + ' prefinished' };
     return { sku: wide ? INSTALL_SKUS.unfGlue : INSTALL_SKUS.unf, why: (wide ? '5" and wider' : 'standard') + ' unfinished' + (t === 'angled' ? ' (no angled unfinished install item in the catalog)' : ''), note: t === 'angled' ? 'No angled install item for unfinished flooring in the catalog: using the standard one.' : '' };
   }
-  // the glue goes with the install method: glue assist = R850T tubes (17 / board width per 100 sq ft), full glue-down = Quantum Flow pails by trowel; nail or staple = none
-  function glueProduct(use) { var hit = null; CAT.forEach(function (p) { if (!hit && p.glueUse === use) hit = p; }); return hit; }
-  // Bona QUANTUM FLOW data sheet (2026-04-27), trowel chart: the board picks the trowel, the trowel sets the coverage.
+  // The glue goes with the install method, one auto glue line per room:
+  //   standard (nail or staple) = R850T tubes for the close-out rows, 1 tube per 250 sq ft started
+  //   glue assist = R850T tubes, 17 / board width per 100 sq ft
+  //   full glue-down = Quantum Flow pails, counted by the trowel picked on the glue line (the engineered trowel unless changed)
+  // The glue line can be switched to another container of the same glue (the R850 tub instead of tubes) on the line itself.
+  // Catalog fields: glueUse 'assist' (R850T tube, and the R850 tub with container 'tub' + tubesPerTub) or 'full' (Quantum Flow, galPerPail).
+  var CLOSEOUT_SF_PER_TUBE = 250;
+  function isBucket(p) { return !!p && (p.container ? /tub|pail|bucket/i.test(p.container) : /\b(tubs?|pails?|buckets?)\b/i.test(p.sku)); }
+  function glueOptions(use) {                            // every container of the glue this install method uses, tubes first
+    var hits = CAT.filter(function (p) { return use === 'full' ? p.glueUse === 'full' : p.glueUse === 'assist' || (stageOf(p) === 'adhesive' && /\bR?850/i.test(p.sku)); });
+    return hits.sort(function (a, b) { return (isBucket(a) ? 1 : 0) - (isBucket(b) ? 1 : 0); });
+  }
+  function glueProduct(use) { var o = glueOptions(use); return use === 'full' ? o[0] || null : o.filter(function (p) { return !isBucket(p); })[0] || null; }
+  // Bona QUANTUM FLOW data sheet (2026-04-27), trowel chart: the trowel sets the coverage, the board decides which trowels are allowed.
   // 1250G: solid up to 5" wide, engineered up to 8", up to 3/4" thick, up to 60 sq ft/gal.
   // 1500G: solid up to 9" wide, engineered up to 16", up to 3/4" thick, up to 50 sq ft/gal.
-  // Past that, Bona lists no trowel: the line is flagged for the office. Pails are 4 gal.
+  // The crew uses the engineered trowel (1500G) most of the time, so that is the default; the glue line can pick another.
+  // Past the chart, Bona lists no trowel: the line is flagged for the office. Pails are 4 gal.
   var QF_TROWELS = [
-    { name: '1250G', solid: 5, eng: 8, sfPerGal: 60 },
-    { name: '1500G', solid: 9, eng: 16, sfPerGal: 50 },
+    { name: '1250G', solid: 5, eng: 8, thick: 0.75, sfPerGal: 60 },
+    { name: '1500G', solid: 9, eng: 16, thick: 0.75, sfPerGal: 50 },
   ];
-  function quantumTrowel(p) {
-    var eng = p.construction === 'Engineered', w = +p.width || 0, th = +p.thick || 0.75;
-    if (!(w > 0)) return { t: QF_TROWELS[1], note: 'board width missing on ' + p.sku + ': counted with the 1500G (50 sq ft/gal)' };
-    if (th > 0.75) return { t: QF_TROWELS[1], note: fmtIn(th) + ' thick is past Bona\u2019s 3/4" limit: check with Bona before ordering' };
-    for (var i = 0; i < QF_TROWELS.length; i++) { var t = QF_TROWELS[i]; if (w <= (eng ? t.eng : t.solid)) return { t: t, note: p.construction === 'Bamboo' ? 'bamboo counted with the solid-wood limits' : '' }; }
-    return { t: QF_TROWELS[1], note: fmtIn(w) + (eng ? ' engineered' : ' solid') + ' is wider than Bona lists for full glue-down: check with Bona before ordering' };
+  var QF_DEFAULT = '1500G';
+  function trowelByName(n) { return (QF_TROWELS || []).filter(function (t) { return t.name === n; })[0] || null; }
+  function fmtThick(x) { return fmtIn(x).replace(/^0 /, ''); }
+  function parseThick(s) {                               // inches: 3/4, 0.75, 1 1/4 or 3/4"
+    var t = String(s || '').replace(/["”]|in(ches)?\b/gi, '').trim(), m = /^(?:(\d+)\s+)?(\d+)\/(\d+)$/.exec(t), v = m ? (+(m[1] || 0)) + (+m[2]) / (+m[3]) : parseFloat(t);
+    return v > 0 && v <= 2 ? Math.round(v * 1000) / 1000 : 0;
   }
+  function floorThick(fl) { var t = +(fl.ln && fl.ln.thick) || +fl.p.thick || 0; return t > 0 ? t : 0; }   // the line's own thickness beats the catalog's
+  function trowelCheck(t, p, th) {                       // what Bona's chart says about this trowel on this board: [] when it fits
+    var eng = p.construction === 'Engineered', w = +p.width || 0, lim = eng ? t.eng : t.solid, out = [];
+    if (!(w > 0)) out.push('board width missing on ' + p.sku + ': the trowel is not checked');
+    else if (w > lim) {
+      var ok = QF_TROWELS.filter(function (x) { return w <= (eng ? x.eng : x.solid); })[0];
+      out.push(fmtIn(w) + (eng ? ' engineered' : ' solid') + ' is wider than the ' + t.name + ' allows (' + fmtIn(lim) + '): ' + (ok ? 'use the ' + ok.name : 'Bona lists no trowel for it, check with Bona before ordering'));
+    }
+    if (!th) out.push('thickness not set on ' + p.sku + ': checked as 3/4"');
+    else if (th > t.thick) out.push(fmtThick(th) + ' thick is past Bona\u2019s ' + fmtThick(t.thick) + ' limit: check with Bona before ordering');
+    if (p.construction === 'Bamboo') out.push('bamboo checked with the solid-wood limits');
+    return out;
+  }
+  function glueLine(r) { return (r.products || []).filter(function (ln) { return ln.link === 'glue'; })[0] || null; }
   function glueFor(r) {
-    var inst = (r.products || []).map(prodOf).filter(function (p) { return p && p.category === 'labor' && /^install/i.test(p.sku); })[0];
-    if (!inst) return null;
-    var use = /full glue|glue down/i.test(inst.sku) ? 'full' : /glue assist/i.test(inst.sku) ? 'assist' : null; if (!use) return null;
-    var gp = glueProduct(use), fl = null; if (!gp) return null;
+    var inst = (r.products || []).map(prodOf).filter(function (p) { return p && p.category === 'labor' && /^install/i.test(p.sku); });
+    var gi = inst.filter(function (p) { return /full glue|glue down|glue assist/i.test(p.sku); })[0];
+    var use = gi ? (/full glue|glue down/i.test(gi.sku) ? 'full' : 'assist') : inst.some(function (p) { return isInstallSku(p.sku) || /\bflooring\b/i.test(p.sku); }) ? 'closeout' : null;
+    if (!use) return null;
+    var gl = glueLine(r), opts = glueOptions(use), pick = gl && gl.gluePick ? opts.filter(function (p) { return p.sku === gl.gluePick; })[0] : null;
+    var gp = pick || glueProduct(use), fl = null; if (!gp) return null;
     (r.products || []).forEach(function (ln) { var q = prodOf(ln); if (!fl && isFlooring(q) && ln.part !== 'border') fl = { p: q, ln: ln }; });
     if (!fl) return null;
-    var sf = partArea(r, fl.ln.part), qty;
-    if (use === 'assist') { if (!(fl.p.width > 0)) return { p: gp, qty: 0, why: 'board width missing on ' + fl.p.sku }; qty = Math.ceil(sf * (+gp.tubesPer100In || 17) / fl.p.width / 100); }
-    if (use === 'assist') return { p: gp, qty: qty, why: Math.round(sf) + ' sq ft of ' + fmtIn(fl.p.width) + ' boards' };
-    var tr = quantumTrowel(fl.p), perPail = tr.t.sfPerGal * (+gp.galPerPail || 4);
-    qty = Math.ceil(sf / perPail);
-    return { p: gp, qty: qty, why: Math.round(sf) + ' sq ft, ' + tr.t.name + ' trowel at ' + tr.t.sfPerGal + ' sq ft/gal (' + perPail + ' sq ft per pail)' + (tr.note ? '; ' + tr.note : '') };
+    var sf = partArea(r, fl.ln.part), base = { p: gp, use: use, opts: opts };
+    function out(o) { Object.keys(o).forEach(function (k) { base[k] = o[k]; }); return base; }
+    if (use === 'full') {
+      var t = trowelByName(gl && gl.trowel) || trowelByName(QF_DEFAULT), perPail = t.sfPerGal * (+gp.galPerPail || 4), notes = trowelCheck(t, fl.p, floorThick(fl));
+      return out({ qty: Math.ceil(sf / perPail), trowel: t, notes: notes, why: Math.round(sf) + ' sq ft, ' + t.name + ' trowel at ' + t.sfPerGal + ' sq ft/gal (' + perPail + ' sq ft per pail)' + (notes.length ? '; ' + notes.join('; ') : '') });
+    }
+    var tubes, why;
+    if (use === 'closeout') { tubes = Math.max(1, Math.ceil(sf / CLOSEOUT_SF_PER_TUBE)); why = 'close-out rows on a standard install: 1 tube per ' + CLOSEOUT_SF_PER_TUBE + ' sq ft, ' + Math.round(sf) + ' sq ft'; }
+    else { if (!(fl.p.width > 0)) return out({ qty: 0, why: 'board width missing on ' + fl.p.sku }); tubes = Math.ceil(sf * (+gp.tubesPer100In || 17) / fl.p.width / 100); why = 'glue assist: ' + Math.round(sf) + ' sq ft of ' + fmtIn(fl.p.width) + ' boards'; }
+    if (!isBucket(gp)) return out({ qty: tubes, why: why + ' = ' + tubes + ' tube' + (tubes > 1 ? 's' : '') });
+    var per = +gp.tubesPerTub;                           // a tub picked in place of tubes: counted from the tubes it replaces
+    if (per > 0) { var n = Math.ceil(tubes / per); return out({ qty: n, why: why + ' = ' + tubes + ' tube' + (tubes > 1 ? 's' : '') + ', ' + per + ' tubes per tub' }); }
+    return out({ qty: null, why: why + ' = ' + tubes + ' tube' + (tubes > 1 ? 's' : '') + '. The catalog has no tubes-per-tub for ' + gp.sku + ': type the number of tubs.' });
   }
   function isInstallSku(sku) { return Object.keys(INSTALL_SKUS).some(function (k) { return k !== 'pattern' && INSTALL_SKUS[k] === sku; }); }
   function syncLinks(r) {                                // keep the linked install line and pattern add-on in step with the flooring and layout
@@ -4686,9 +4723,9 @@
     if (pat && !lp && CATMAP[INSTALL_SKUS.pattern] && !r.products.some(function (ln) { return ln.sku === INSTALL_SKUS.pattern; }) && !r.noAutoPattern) { r.products.push({ sku: INSTALL_SKUS.pattern, part: 'field', manual: false, qty: 0, src: null, waste: null, lo: 0, hi: 0, snap: snapOf(CATMAP[INSTALL_SKUS.pattern]), stage: null, link: 'pattern' }); changed = true; }
     if (!pat && lp) { r.products.splice(r.products.indexOf(lp), 1); changed = true; }
     var gl = r.products.filter(function (ln) { return ln.link === 'glue'; })[0], g = glueFor(r);
-    if (g && g.qty > 0) {
+    if (g && (g.qty > 0 || g.qty === null)) {         // null: a container the tool cannot count (a tub with no tubes-per-tub), the typed number stays
       if (gl && gl.sku !== g.p.sku) { gl.sku = g.p.sku; gl.snap = snapOf(g.p); changed = true; }
-      if (gl && +gl.qty !== g.qty) { gl.qty = g.qty; changed = true; }
+      if (gl && g.qty !== null && +gl.qty !== g.qty) { gl.qty = g.qty; changed = true; }
       if (!gl && !r.noAutoGlue && !r.products.some(function (ln) { return ln.sku === g.p.sku; })) { r.products.push({ sku: g.p.sku, part: 'room', manual: true, qty: g.qty, src: null, waste: null, lo: 0, hi: 0, snap: snapOf(g.p), stage: null, link: 'glue' }); changed = true; }
     } else if (gl) { r.products.splice(r.products.indexOf(gl), 1); changed = true; }
     return changed;
@@ -5376,13 +5413,38 @@
       o[2].forEach(function (n) { var op = mk('option', { value: n }); op.textContent = n; vs.appendChild(op); });
       vs.value = ln[o[0]] || ''; vs.addEventListener('change', function () { ln[o[0]] = vs.value || undefined; ch(); }); ctl.appendChild(vs);
     });
+    if (isFlooring(p)) {                                 // board thickness: from the catalog, or set on the line (it checks the glue-down trowel)
+      var th = mk('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Board thickness, inches', style: 'width:52px', placeholder: +p.thick > 0 ? fmtThick(+p.thick) : '3/4' });
+      th.value = +ln.thick > 0 ? fmtThick(+ln.thick) : +p.thick > 0 ? fmtThick(+p.thick) : '';
+      th.title = +p.thick > 0 ? 'Thickness from the catalog: ' + fmtThick(+p.thick) + '. Type another to change it for this job.' : 'Not in the catalog: type it for this job, e.g. 3/4 or 0.75.';
+      th.addEventListener('change', function () { var v = parseThick(th.value); ln.thick = v > 0 && v !== +p.thick ? v : undefined; ch(); });
+      ctl.appendChild(th); ctl.appendChild(mk('span', { 'class': 'caption' }, 'thick' + (+p.thick > 0 || +ln.thick > 0 ? '' : ' (not set)')));
+    }
+    var gd = ln.link === 'glue' ? glueFor(r) : null, glueRows = [];
+    if (gd && gd.opts.length > 1) {                     // the same glue in another container: R850T tubes, or the R850 tub when it is picked
+      var cs = mk('select', { 'aria-label': 'Glue container' }), dflt = glueProduct(gd.use);
+      gd.opts.forEach(function (q) { var op = mk('option', { value: q.sku }); op.textContent = (q.pendingName || q.sku) + (q === dflt ? ' (default)' : ''); cs.appendChild(op); });
+      cs.value = gd.p.sku; cs.addEventListener('change', function () { ln.gluePick = dflt && cs.value === dflt.sku ? undefined : cs.value; ch(); });
+      var crw = mk('div', { 'class': 'pCtl' }); cs.style.cssText = 'flex:1;min-width:0'; crw.appendChild(mk('span', { 'class': 'caption' }, 'Container')); crw.appendChild(cs); glueRows.push(crw);
+    }
+    if (gd && gd.use === 'full' && isBucket(gd.p)) {      // full glue-down from a pail: pick the Bona trowel; the board is checked against it
+      var fl0 = fieldFloor(r), trw = mk('div', { 'class': 'pCtl' }), ts = mk('select', { 'aria-label': 'Bona trowel', style: 'flex:1;min-width:0' });
+      QF_TROWELS.forEach(function (t) {
+        var op = mk('option', { value: t.name }), bad = fl0 && +fl0.width > (fl0.construction === 'Engineered' ? t.eng : t.solid);
+        op.textContent = 'Bona ' + t.name + ', ' + t.sfPerGal + ' sq ft/gal' + (t.name === QF_DEFAULT ? ' (engineered, default)' : '') + (bad ? ', too narrow for this board' : '');
+        ts.appendChild(op);
+      });
+      ts.value = gd.trowel.name; ts.addEventListener('change', function () { ln.trowel = ts.value === QF_DEFAULT ? undefined : ts.value; ch(); });
+      trw.appendChild(mk('span', { 'class': 'caption' }, 'Trowel')); trw.appendChild(ts); glueRows.push(trw);
+      glueRows.push(mk('div', { 'class': 'caption' }, QF_TROWELS.map(function (t) { return t.name + ': solid to ' + t.solid + '", engineered to ' + t.eng + '", up to ' + fmtThick(t.thick) + ' thick'; }).join(' \u00b7 ') + ' (Bona data sheet 2026-04-27)'));
+    }
     if (isFlooring(p) && !ln.manual) {
       var wi = mk('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Waste percent', style: 'width:44px' }); wi.value = c.waste;
       wi.title = 'Waste: ' + c.wasteWhy + '. Clear it to go back to the rule.';
       wi.addEventListener('change', function () { var v = wi.value.trim(); ln.waste = v === '' ? null : Math.max(0, Math.min(100, parseFloat(v) || 0)); ch(); });
       ctl.appendChild(mk('span', { 'class': 'caption' }, '+')); ctl.appendChild(wi); ctl.appendChild(mk('span', { 'class': 'caption' }, '% waste'));
     }
-    d.appendChild(ctl);
+    d.appendChild(ctl); glueRows.forEach(function (x) { d.appendChild(x); });
     var info = mk('div', { 'class': 'caption' });
     info.textContent = c.hourly ? money(p.sell) + '/hr · ' + c.lo + ' to ' + c.hi + ' estimated hours, ' + c.mid + ' included = ' + money(c.amount)
       : (isFlooring(p) && !ln.manual ? qtyText(c.qty, 'SF') + ' with waste · ' : '') + money(c.price) + '/' + unitShort(p.unit) + (c.coats ? ' for ' + c.coats + ' coat' + (c.coats > 1 ? 's' : '') : '') + ' = ' + money(c.amount) + (c.laborU && p.category === 'both' ? ' (labor ' + money(c.laborU * c.qty) + ')' : '') + (isFlooring(p) ? ' before box rounding' : '');
@@ -5406,7 +5468,7 @@
     rm.addEventListener('click', function () { if (swapLine === ln) swapLine = null; if (ln.link === 'install') r.noAutoInstall = true; if (ln.link === 'pattern') r.noAutoPattern = true; if (ln.link === 'glue') r.noAutoGlue = true; r.products.splice(i, 1); ch(); });
     act.appendChild(sw); act.appendChild(rm);
     d.appendChild(act);
-    if (ln.link) { var lk = mk('div', { 'class': 'caption' }); lk.textContent = ln.link === 'install' ? 'Follows the flooring and layout: ' + ((installFor(r) || {}).why || '') + '. Swapping it stops that.' : 'Added because the layout is ' + r.layout.type + '. Goes away if the layout changes.'; d.insertBefore(lk, act); }
+    if (ln.link) { var lk = mk('div', { 'class': 'caption' }); lk.textContent = ln.link === 'install' ? 'Follows the flooring and layout: ' + ((installFor(r) || {}).why || '') + '. Swapping it stops that.' : ln.link === 'glue' ? 'Follows the install method: ' + (gd ? gd.why : 'no glue rule for this room') + '. Remove it to stop that.' : 'Added because the layout is ' + r.layout.type + '. Goes away if the layout changes.'; d.insertBefore(lk, act); }
     if (swapLine === ln) {                               // swap: other products of the same work type and unit, one tap each; the search below finds anything else
       var st0 = lineStage(ln), alts = CAT.filter(function (q) { return q !== p && q.unit === p.unit && stageOf(q) === st0; })
         .sort(function (a, b) { return String(a.pendingName || a.sku).localeCompare(String(b.pendingName || b.sku)); });
@@ -5810,7 +5872,7 @@
     var flBox = mk('div', { style: 'display:flex;flex-direction:column;gap:6px' }); bx.appendChild(flBox);
     var keep = bx; bx = flBox;
     var sp = mk('input', { type: 'text', placeholder: 'e.g. White oak' }); fld('Species', sp); var wd = num('inches, e.g. 3.25'); fld('Width', wd);
-    var fin = sel([['Unfinished', 'Unfinished'], ['Prefinished', 'Prefinished']]); fld('Finish', fin); var con = sel([['Solid', 'Solid'], ['Engineered', 'Engineered']]); fld('Construction', con);
+    var fin = sel([['Unfinished', 'Unfinished'], ['Prefinished', 'Prefinished']]); fld('Finish', fin); var con = sel([['Solid', 'Solid'], ['Engineered', 'Engineered']]); fld('Construction', con); var thk = mk('input', { type: 'text', inputmode: 'decimal', placeholder: 'inches, e.g. 3/4' }); fld('Thickness', thk);
     var bxt = sel([['bundle', 'bundle'], ['Carton', 'carton'], ['Box', 'box']]); fld('Comes in', bxt); var upb = num('sq ft per bundle/box'); fld('Sq ft each', upb);
     bx = keep;
     var msg = mk('div', { 'class': 'caption' }); bx.appendChild(msg);
@@ -5836,6 +5898,8 @@
       if (isFl.checked) {
         var w = parseFloat(wd.value), u = parseFloat(upb.value);
         if (!sp.value.trim() || !(w > 0) || !(u > 0)) { msg.textContent = 'Flooring needs species, width and sq ft per ' + bxt.value.toLowerCase() + '.'; return; }
+        var tk = parseThick(thk.value); if (thk.value.trim() && !tk) { msg.textContent = 'Thickness in inches, like 3/4 or 0.75 (or leave it empty).'; thk.focus(); return; }
+        if (tk) p.thick = tk;
         p.sheet = 'Wood'; p.species = sp.value.trim(); p.width = w; p.finish = fin.value; p.construction = con.value; p.box = bxt.value; p.upb = u; p.materialGroup = p.materialGroup || 'Flooring';
       }
       var list = newProds(); list.push(p); try { localStorage.setItem('aahNewProducts', JSON.stringify(list)); } catch (e) { /* kept for this session only */ }
