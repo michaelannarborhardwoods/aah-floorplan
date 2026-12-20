@@ -5031,7 +5031,7 @@
         { w: ['fridge moving', 'move the fridge'], skus: ['Fridge Moving'] }, { w: ['stove moving', 'move the stove'], skus: ['Stove Moving'] },
         { w: ['standard install', 'install'], skus: ['Install unfinished flooring standard unfinished'], pre: 'Install prefinished flooring staple' },
         { w: ['glue assist'], skus: ['Install unfinished flooring Glue assist install >4"'], pre: 'Install prefinished glue assist >4"' },
-        { w: ['sand and finish', 'sand & finish', 'sand and refinish'], skus: ['Unfinished Sand', 'Dustless service', 'Pall-X Clear sealer, 1 coat', 'Pall-X Power finish, per coat'], coats: { 'Pall-X Power finish, per coat': 2 }, refinish: 'Standard sanding' },
+        { w: ['sand and finish', 'sand & finish', 'sand and refinish'], skus: ['Standard sanding', 'Dustless service', 'Pall-X Clear sealer, 1 coat', 'Pall-X Power finish, per coat'], coats: { 'Pall-X Power finish, per coat': 2 } },
         { w: ['dustless'], skus: ['Dustless service'] },
         { w: ['stain', 'staining', 'stained'], skus: ['Stain Duraseal colors'] },
         { w: ['clear sealer', 'seal coat'], skus: ['Pall-X Clear sealer, 1 coat'] }, { w: ['color sealer'], skus: ['Pall-X Color sealer, 1 coat'] },
@@ -5051,12 +5051,15 @@
     var finish = [it('Dustless service'), it('Pall-X Clear sealer, 1 coat'), it('Pall-X Power finish, per coat', { coats: 2, swap: true })];
     return [
       { id: 'b-refinish', builtin: true, name: 'Sand and finish (refinish)', tier: '', phrases: ['refinish', 'sand and finish', 'standard refinish'], items: [it('Standard sanding')].concat(finish) },
-      { id: 'b-newsf', builtin: true, name: 'Sand and finish (new unfinished floor)', tier: '', phrases: ['new floor sand and finish', 'sand and finish new'], items: [it('Unfinished Sand')].concat(JSON.parse(JSON.stringify(finish))) }];
+      { id: 'b-newsf', builtin: true, name: 'Sand and finish (new unfinished floor)', tier: '', phrases: ['new floor sand and finish', 'sand and finish new'], items: [it('Standard sanding')].concat(JSON.parse(JSON.stringify(finish))) }];
   }
   function tplLoad() {
     try { var t = JSON.parse(localStorage.getItem('aahTemplates') || 'null'); if (t && Array.isArray(t.templates) && Array.isArray(t.words)) TPL = t; } catch (e) { /* default */ }
     if (!TPL) TPL = tplDefault();
     TPL.templates = builtinTemplates().concat(TPL.templates.filter(function (T) { return !/^b-/.test(T.id || '') && T.id !== 't1' && T.id !== 't2'; }));   // built-ins always current; the old premade Masterline ones are gone
+    // 'Unfinished Sand' is retired: word lists and templates already saved on a device move to 'Standard sanding'
+    TPL.words.forEach(function (W) { if (Array.isArray(W.skus)) W.skus = W.skus.map(function (k) { return k === 'Unfinished Sand' ? 'Standard sanding' : k; }); });
+    TPL.templates.forEach(function (T) { (T.items || []).forEach(function (ti) { if (ti.sku === 'Unfinished Sand') ti.sku = 'Standard sanding'; }); });
     TPL.words.forEach(function (W) { if (W.w && W.w[0] === 'sand and finish' && W.coats && W.coats['Masterline waterbase 1K finish, per coat'] === 3) { var d = tplDefault().words.filter(function (x) { return x.w[0] === 'sand and finish'; })[0]; W.skus = d.skus; W.coats = d.coats; } });
   }
   function addTemplateLines(r, id) {                     // one tap: a built-in template's lines straight into the room (lines the room already has are skipped)
