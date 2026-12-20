@@ -4661,14 +4661,20 @@
   // 1250G: solid up to 5" wide, engineered up to 8", up to 3/4" thick, up to 60 sq ft/gal.
   // 1500G: solid up to 9" wide, engineered up to 16", up to 3/4" thick, up to 50 sq ft/gal.
   // EF (engineered flooring) trowel: engineered only, up to 7.5" wide, up to 3/4" thick, up to 75 sq ft/gal.
-  //   (EF figures relayed for Michael on 2026-12-20; not yet checked against the Bona data sheet here.)
+  // EFP (engineered flooring plus): engineered only, up to 7.5" wide, up to 5/8" thick, up to 70 sq ft/gal.
+  // 1/4" x 1/4" V-notch: same boards as the 1500G, up to 35 sq ft/gal; the one for concrete with no moisture testing.
+  //   (All checked against the Bona data sheet dated 2026-04-27; Michael: "use the Bona numbers". The 1000F parquet trowel is left out.)
   // The crew uses the engineered (EF) trowel most of the time, so that is the default; the glue line can pick another.
+  // When nobody picks, the first of EF, 1250G, 1500G that fits the board is used; EFP and the V-notch are only used when picked.
   // Past the chart, Bona lists no trowel: the line is flagged for the office. Pails are 4 gal.
   var QF_TROWELS = [
     { name: 'EF', solid: 0, eng: 7.5, thick: 0.75, sfPerGal: 75 },
     { name: '1250G', solid: 5, eng: 8, thick: 0.75, sfPerGal: 60 },
     { name: '1500G', solid: 9, eng: 16, thick: 0.75, sfPerGal: 50 },
+    { name: 'EFP', solid: 0, eng: 7.5, thick: 0.625, sfPerGal: 70, pickOnly: true },
+    { name: '1/4" V-notch', solid: 9, eng: 16, thick: 0.75, sfPerGal: 35, pickOnly: true },
   ];
+  var QF_AUTO = QF_TROWELS.filter(function (t) { return !t.pickOnly; });
   var QF_DEFAULT = 'EF';
   function trowelByName(n) { return (QF_TROWELS || []).filter(function (t) { return t.name === n; })[0] || null; }
   function fmtThick(x) { return fmtIn(x).replace(/^0 /, ''); }
@@ -4681,7 +4687,7 @@
     var eng = p.construction === 'Engineered', w = +p.width || 0, lim = eng ? t.eng : t.solid, out = [];
     if (!(w > 0)) out.push('board width missing on ' + p.sku + ': the trowel is not checked');
     else if (w > lim) {
-      var ok = QF_TROWELS.filter(function (x) { return w <= (eng ? x.eng : x.solid); })[0];
+      var ok = QF_AUTO.filter(function (x) { return w <= (eng ? x.eng : x.solid); })[0];
       out.push((lim ? fmtIn(w) + (eng ? ' engineered' : ' solid') + ' is wider than the ' + t.name + ' allows (' + fmtIn(lim) + ')' : 'the ' + t.name + ' trowel is for engineered flooring only') + ': ' + (ok ? 'use the ' + ok.name : 'Bona lists no trowel for it, check with Bona before ordering'));
     }
     if (!th) out.push('thickness not set on ' + p.sku + ': checked as 3/4"');
@@ -4706,7 +4712,7 @@
       if (!t) {                                          // nobody picked: the engineered (EF) trowel when the board fits it, else the first trowel Bona lists for the board
         t = trowelByName(QF_DEFAULT);
         var eng0 = fl.p.construction === 'Engineered', w0 = +fl.p.width || 0;
-        if (w0 > (eng0 ? t.eng : t.solid)) { var fit = QF_TROWELS.filter(function (x) { return w0 <= (eng0 ? x.eng : x.solid); })[0] || QF_TROWELS[QF_TROWELS.length - 1]; auto = 'the ' + t.name + ' does not fit ' + fmtIn(w0) + (eng0 ? ' engineered' : ' solid') + ', so the ' + fit.name + ' is used'; t = fit; }
+        if (w0 > (eng0 ? t.eng : t.solid)) { var fit = QF_AUTO.filter(function (x) { return w0 <= (eng0 ? x.eng : x.solid); })[0] || QF_AUTO[QF_AUTO.length - 1]; auto = 'the ' + t.name + ' does not fit ' + fmtIn(w0) + (eng0 ? ' engineered' : ' solid') + ', so the ' + fit.name + ' is used'; t = fit; }
       }
       var perPail = t.sfPerGal * (+gp.galPerPail || 4), notes = (auto ? [auto] : []).concat(trowelCheck(t, fl.p, floorThick(fl)));
       return out({ qty: Math.ceil(sf / perPail), trowel: t, notes: notes, why: Math.round(sf) + ' sq ft, ' + t.name + ' trowel at ' + t.sfPerGal + ' sq ft/gal (' + perPail + ' sq ft per pail)' + (notes.length ? '; ' + notes.join('; ') : '') });
