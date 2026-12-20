@@ -4642,8 +4642,23 @@
     if (pre) return { sku: t === 'angled' ? INSTALL_SKUS.preAngle : wide ? INSTALL_SKUS.preGlue : INSTALL_SKUS.pre, why: (t === 'angled' ? 'angled' : wide ? '5" and wider' : 'standard') + ' prefinished' };
     return { sku: wide ? INSTALL_SKUS.unfGlue : INSTALL_SKUS.unf, why: (wide ? '5" and wider' : 'standard') + ' unfinished' + (t === 'angled' ? ' (no angled unfinished install item in the catalog)' : ''), note: t === 'angled' ? 'No angled install item for unfinished flooring in the catalog: using the standard one.' : '' };
   }
-  // the glue goes with the install method: glue assist = R850T tubes (17 / board width per 100 sq ft), full glue-down = Quantum Flow pails (240 sq ft each); nail or staple = none
+  // the glue goes with the install method: glue assist = R850T tubes (17 / board width per 100 sq ft), full glue-down = Quantum Flow pails by trowel; nail or staple = none
   function glueProduct(use) { var hit = null; CAT.forEach(function (p) { if (!hit && p.glueUse === use) hit = p; }); return hit; }
+  // Bona QUANTUM FLOW data sheet (2026-04-27), trowel chart: the board picks the trowel, the trowel sets the coverage.
+  // 1250G: solid up to 5" wide, engineered up to 8", up to 3/4" thick, up to 60 sq ft/gal.
+  // 1500G: solid up to 9" wide, engineered up to 16", up to 3/4" thick, up to 50 sq ft/gal.
+  // Past that, Bona lists no trowel: the line is flagged for the office. Pails are 4 gal.
+  var QF_TROWELS = [
+    { name: '1250G', solid: 5, eng: 8, sfPerGal: 60 },
+    { name: '1500G', solid: 9, eng: 16, sfPerGal: 50 },
+  ];
+  function quantumTrowel(p) {
+    var eng = p.construction === 'Engineered', w = +p.width || 0, th = +p.thick || 0.75;
+    if (!(w > 0)) return { t: QF_TROWELS[1], note: 'board width missing on ' + p.sku + ': counted with the 1500G (50 sq ft/gal)' };
+    if (th > 0.75) return { t: QF_TROWELS[1], note: fmtIn(th) + ' thick is past Bona\u2019s 3/4" limit: check with Bona before ordering' };
+    for (var i = 0; i < QF_TROWELS.length; i++) { var t = QF_TROWELS[i]; if (w <= (eng ? t.eng : t.solid)) return { t: t, note: p.construction === 'Bamboo' ? 'bamboo counted with the solid-wood limits' : '' }; }
+    return { t: QF_TROWELS[1], note: fmtIn(w) + (eng ? ' engineered' : ' solid') + ' is wider than Bona lists for full glue-down: check with Bona before ordering' };
+  }
   function glueFor(r) {
     var inst = (r.products || []).map(prodOf).filter(function (p) { return p && p.category === 'labor' && /^install/i.test(p.sku); })[0];
     if (!inst) return null;
@@ -4653,8 +4668,10 @@
     if (!fl) return null;
     var sf = partArea(r, fl.ln.part), qty;
     if (use === 'assist') { if (!(fl.p.width > 0)) return { p: gp, qty: 0, why: 'board width missing on ' + fl.p.sku }; qty = Math.ceil(sf * (+gp.tubesPer100In || 17) / fl.p.width / 100); }
-    else qty = Math.ceil(sf / (+gp.sfPerPail || 240));
-    return { p: gp, qty: qty, why: use === 'assist' ? Math.round(sf) + ' sq ft of ' + fmtIn(fl.p.width) + ' boards' : Math.round(sf) + ' sq ft at ' + (+gp.sfPerPail || 240) + ' sq ft per pail' };
+    if (use === 'assist') return { p: gp, qty: qty, why: Math.round(sf) + ' sq ft of ' + fmtIn(fl.p.width) + ' boards' };
+    var tr = quantumTrowel(fl.p), perPail = tr.t.sfPerGal * (+gp.galPerPail || 4);
+    qty = Math.ceil(sf / perPail);
+    return { p: gp, qty: qty, why: Math.round(sf) + ' sq ft, ' + tr.t.name + ' trowel at ' + tr.t.sfPerGal + ' sq ft/gal (' + perPail + ' sq ft per pail)' + (tr.note ? '; ' + tr.note : '') };
   }
   function isInstallSku(sku) { return Object.keys(INSTALL_SKUS).some(function (k) { return k !== 'pattern' && INSTALL_SKUS[k] === sku; }); }
   function syncLinks(r) {                                // keep the linked install line and pattern add-on in step with the flooring and layout
