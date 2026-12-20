@@ -4660,13 +4660,16 @@
   // Bona QUANTUM FLOW data sheet (2026-04-27), trowel chart: the trowel sets the coverage, the board decides which trowels are allowed.
   // 1250G: solid up to 5" wide, engineered up to 8", up to 3/4" thick, up to 60 sq ft/gal.
   // 1500G: solid up to 9" wide, engineered up to 16", up to 3/4" thick, up to 50 sq ft/gal.
-  // The crew uses the engineered trowel (1500G) most of the time, so that is the default; the glue line can pick another.
+  // EF (engineered flooring) trowel: engineered only, up to 7.5" wide, up to 3/4" thick, up to 75 sq ft/gal.
+  //   (EF figures relayed for Michael on 2026-12-20; not yet checked against the Bona data sheet here.)
+  // The crew uses the engineered (EF) trowel most of the time, so that is the default; the glue line can pick another.
   // Past the chart, Bona lists no trowel: the line is flagged for the office. Pails are 4 gal.
   var QF_TROWELS = [
+    { name: 'EF', solid: 0, eng: 7.5, thick: 0.75, sfPerGal: 75 },
     { name: '1250G', solid: 5, eng: 8, thick: 0.75, sfPerGal: 60 },
     { name: '1500G', solid: 9, eng: 16, thick: 0.75, sfPerGal: 50 },
   ];
-  var QF_DEFAULT = '1500G';
+  var QF_DEFAULT = 'EF';
   function trowelByName(n) { return (QF_TROWELS || []).filter(function (t) { return t.name === n; })[0] || null; }
   function fmtThick(x) { return fmtIn(x).replace(/^0 /, ''); }
   function parseThick(s) {                               // inches: 3/4, 0.75, 1 1/4 or 3/4"
@@ -4679,7 +4682,7 @@
     if (!(w > 0)) out.push('board width missing on ' + p.sku + ': the trowel is not checked');
     else if (w > lim) {
       var ok = QF_TROWELS.filter(function (x) { return w <= (eng ? x.eng : x.solid); })[0];
-      out.push(fmtIn(w) + (eng ? ' engineered' : ' solid') + ' is wider than the ' + t.name + ' allows (' + fmtIn(lim) + '): ' + (ok ? 'use the ' + ok.name : 'Bona lists no trowel for it, check with Bona before ordering'));
+      out.push((lim ? fmtIn(w) + (eng ? ' engineered' : ' solid') + ' is wider than the ' + t.name + ' allows (' + fmtIn(lim) + ')' : 'the ' + t.name + ' trowel is for engineered flooring only') + ': ' + (ok ? 'use the ' + ok.name : 'Bona lists no trowel for it, check with Bona before ordering'));
     }
     if (!th) out.push('thickness not set on ' + p.sku + ': checked as 3/4"');
     else if (th > t.thick) out.push(fmtThick(th) + ' thick is past Bona\u2019s ' + fmtThick(t.thick) + ' limit: check with Bona before ordering');
@@ -4699,7 +4702,13 @@
     var sf = partArea(r, fl.ln.part), base = { p: gp, use: use, opts: opts };
     function out(o) { Object.keys(o).forEach(function (k) { base[k] = o[k]; }); return base; }
     if (use === 'full') {
-      var t = trowelByName(gl && gl.trowel) || trowelByName(QF_DEFAULT), perPail = t.sfPerGal * (+gp.galPerPail || 4), notes = trowelCheck(t, fl.p, floorThick(fl));
+      var t = trowelByName(gl && gl.trowel), auto = '';
+      if (!t) {                                          // nobody picked: the engineered (EF) trowel when the board fits it, else the first trowel Bona lists for the board
+        t = trowelByName(QF_DEFAULT);
+        var eng0 = fl.p.construction === 'Engineered', w0 = +fl.p.width || 0;
+        if (w0 > (eng0 ? t.eng : t.solid)) { var fit = QF_TROWELS.filter(function (x) { return w0 <= (eng0 ? x.eng : x.solid); })[0] || QF_TROWELS[QF_TROWELS.length - 1]; auto = 'the ' + t.name + ' does not fit ' + fmtIn(w0) + (eng0 ? ' engineered' : ' solid') + ', so the ' + fit.name + ' is used'; t = fit; }
+      }
+      var perPail = t.sfPerGal * (+gp.galPerPail || 4), notes = (auto ? [auto] : []).concat(trowelCheck(t, fl.p, floorThick(fl)));
       return out({ qty: Math.ceil(sf / perPail), trowel: t, notes: notes, why: Math.round(sf) + ' sq ft, ' + t.name + ' trowel at ' + t.sfPerGal + ' sq ft/gal (' + perPail + ' sq ft per pail)' + (notes.length ? '; ' + notes.join('; ') : '') });
     }
     var tubes, why;
@@ -5430,13 +5439,13 @@
     if (gd && gd.use === 'full' && isBucket(gd.p)) {      // full glue-down from a pail: pick the Bona trowel; the board is checked against it
       var fl0 = fieldFloor(r), trw = mk('div', { 'class': 'pCtl' }), ts = mk('select', { 'aria-label': 'Bona trowel', style: 'flex:1;min-width:0' });
       QF_TROWELS.forEach(function (t) {
-        var op = mk('option', { value: t.name }), bad = fl0 && +fl0.width > (fl0.construction === 'Engineered' ? t.eng : t.solid);
-        op.textContent = 'Bona ' + t.name + ', ' + t.sfPerGal + ' sq ft/gal' + (t.name === QF_DEFAULT ? ' (engineered, default)' : '') + (bad ? ', too narrow for this board' : '');
+        var op = mk('option', { value: t.name }), lim0 = fl0 && (fl0.construction === 'Engineered' ? t.eng : t.solid), bad = fl0 && +fl0.width > lim0;
+        op.textContent = 'Bona ' + t.name + ', ' + t.sfPerGal + ' sq ft/gal' + (t.name === QF_DEFAULT ? ' (default)' : '') + (bad ? (lim0 ? ', too narrow for this board' : ', engineered only') : '');
         ts.appendChild(op);
       });
       ts.value = gd.trowel.name; ts.addEventListener('change', function () { ln.trowel = ts.value === QF_DEFAULT ? undefined : ts.value; ch(); });
       trw.appendChild(mk('span', { 'class': 'caption' }, 'Trowel')); trw.appendChild(ts); glueRows.push(trw);
-      glueRows.push(mk('div', { 'class': 'caption' }, QF_TROWELS.map(function (t) { return t.name + ': solid to ' + t.solid + '", engineered to ' + t.eng + '", up to ' + fmtThick(t.thick) + ' thick'; }).join(' \u00b7 ') + ' (Bona data sheet 2026-04-27)'));
+      glueRows.push(mk('div', { 'class': 'caption' }, QF_TROWELS.map(function (t) { return t.name + ': ' + (t.solid ? 'solid to ' + t.solid + '", ' : 'engineered only, ') + 'engineered to ' + t.eng + '", up to ' + fmtThick(t.thick) + ' thick'; }).join(' \u00b7 ') + ' (Bona data sheet 2026-04-27)'));
     }
     if (isFlooring(p) && !ln.manual) {
       var wi = mk('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Waste percent', style: 'width:44px' }); wi.value = c.waste;
