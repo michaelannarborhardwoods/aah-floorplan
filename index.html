@@ -3174,12 +3174,12 @@
     };
   }
   function fin(v) { return typeof v === 'number' && isFinite(v); }
-  function serLine(ln) { return { sku: ln.sku, part: ln.part, manual: !!ln.manual, qty: ln.qty, src: ln.src || null, waste: ln.waste, lo: ln.lo, hi: ln.hi, stage: ln.stage || null, link: ln.link || null, coats: ln.coats || undefined, snap: ln.snap }; }
+  function serLine(ln) { return { sku: ln.sku, part: ln.part, manual: !!ln.manual, qty: ln.qty, src: ln.src || null, waste: ln.waste, lo: ln.lo, hi: ln.hi, stage: ln.stage || null, link: ln.link || null, coats: ln.coats || undefined, vent_pattern: ln.ventPattern || undefined, vent_finish: ln.ventFinish || undefined, snap: ln.snap }; }
   function loadLines(arr) {
     return (Array.isArray(arr) ? arr : []).filter(function (ln) { return ln && typeof ln.sku === 'string'; }).map(function (ln) {
       return { sku: ln.sku.slice(0, 200), part: ['room', 'field', 'border'].indexOf(ln.part) >= 0 ? ln.part : 'room', manual: !!ln.manual, qty: fin(ln.qty) ? ln.qty : 0,
         waste: fin(ln.waste) ? ln.waste : null, lo: fin(ln.lo) ? ln.lo : 0, hi: fin(ln.hi) ? ln.hi : 0,
-        src: typeof ln.src === 'string' && /^(doors(:(standard|solid core|bifold))?|trans|vents)$/.test(ln.src) ? ln.src : null, stage: typeof ln.stage === 'string' && STAGE_NAME[ln.stage] ? ln.stage : null, link: ['install', 'pattern', 'glue'].indexOf(ln.link) >= 0 ? ln.link : null, coats: fin(ln.coats) && ln.coats >= 1 && ln.coats <= 10 ? Math.round(ln.coats) : undefined, snap: ln.snap && typeof ln.snap === 'object' && typeof ln.snap.sku === 'string' ? ln.snap : null };
+        src: typeof ln.src === 'string' && /^(doors(:(standard|solid core|bifold))?|trans|vents)$/.test(ln.src) ? ln.src : null, stage: typeof ln.stage === 'string' && STAGE_NAME[ln.stage] ? ln.stage : null, link: ['install', 'pattern', 'glue'].indexOf(ln.link) >= 0 ? ln.link : null, coats: fin(ln.coats) && ln.coats >= 1 && ln.coats <= 10 ? Math.round(ln.coats) : undefined, ventPattern: VENT_PATTERNS.indexOf(ln.vent_pattern) >= 0 ? ln.vent_pattern : undefined, ventFinish: VENT_FINISHES.indexOf(ln.vent_finish) >= 0 ? ln.vent_finish : undefined, snap: ln.snap && typeof ln.snap === 'object' && typeof ln.snap.sku === 'string' ? ln.snap : null };
     });
   }
   function loadOptions(R, room) {                        // a room's flooring options: room.products is always the option being edited
@@ -4354,6 +4354,24 @@
   function prodOf(ln) { return CATMAP[ln.sku] || ln.snap || null; }   // the line keeps a copy, so a plan opens with its prices even without the catalog
   function snapOf(p) { var s = {}; ['sku', 'sheet', 'path', 'unit', 'sell', 'cost', 'upb', 'box', 'width', 'minLen', 'maxLen', 'species', 'construction', 'finish', 'category', 'hourly', 'pending', 'note', 'pendingName', 'laborPart', 'desc', 'perCoat', 'bareFirstCoat', 'firstCoatSell', 'firstCoatCost', 'firstCoatLabor', 'addCoatSell', 'addCoatCost', 'stage', 'workType', 'materialGroup', 'repairOf', 'repairSf', 'added'].forEach(function (k) { if (p[k] !== undefined) s[k] = p[k]; }); return s; }
   function isFlooring(p) { return !!p && p.sheet === 'Wood' && p.unit === 'SF'; }
+  // Top Step vents: the catalog text is written for the office, so a client gets a plain description instead.
+  // The estimate and the Hub get "Top Step vent, size, pattern, finish"; pattern and finish are picked on the product line.
+  var VENT_PATTERNS = ['Bar', 'Box', 'Curved', 'Herringbone', 'Honeycomb', 'Lattice', 'Laurel', 'Straight'];
+  var VENT_FINISHES = ['Cast Iron Black', 'Gloss Black', 'Gloss Silver', 'Gloss White', 'Matte Black', 'Matte Bronze', 'Textured White', 'Vintage Gold', 'Primer (Paint Grade)'];
+  function topStepVent(p) {                              // null, or { kind, size, wood }: wood = DIY and Hybrid, made from the client's own flooring
+    var m = /^Top Step (.*?)\s*vent (\d+x\d+)$/i.exec((p && p.sku) || '');
+    return m ? { kind: m[1], size: m[2], wood: /^(DIY|Hybrid)/i.test(m[1]) } : null;
+  }
+  function clientDesc(p, ln) {                           // the description a client may read
+    var d = (p && p.desc) || '', v = topStepVent(p);
+    if (v && v.wood) return 'Top Step ' + v.kind + ' vent, ' + v.size + ', made to match your flooring';
+    if (v) {
+      var pt = ln && ln.ventPattern, fi = ln && ln.ventFinish;
+      return 'Top Step vent, ' + v.size + (pt || fi ? ', ' + (pt || 'pattern to be selected') + ', ' + (fi || 'finish to be selected') : ', pattern and finish to be selected');
+    }
+    if (/^Top Step vent setup/i.test((p && p.sku) || '')) return 'Setup for Top Step vent installation, once per job';
+    return d.replace(/([.!?])\s+/g, '$1\n').split('\n').filter(function (x) { return !/man-?hours?\b|\bat cost\b|\blist price\b/i.test(x); }).join(' ');   // any other line: leave out our own labor and cost notes
+  }
   var SPECIES_HEX = { 'Red oak': '#c28b5c', 'White oak': '#d9c6a3', 'Maple': '#efe1c3', 'Hickory': '#b88a5a', 'Ash': '#d6c19c', 'Walnut': '#6a4630', 'Cherry': '#a3613b',
     'Jatoba (Brazilian cherry)': '#8e402a', 'Pine': '#d8ad6a', 'Douglas fir': '#c98c55', 'Bamboo': '#cfae84', 'Birch': '#e0c79c', 'Beech': '#d3a476', 'Ipe': '#5b3d2a' };
   function shade(hex, k) { var n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255; function c(v) { return Math.max(0, Math.min(255, Math.round(v * k))); } return '#' + ((1 << 24) + (c(r) << 16) + (c(g) << 8) + c(b)).toString(16).slice(1); }
@@ -4506,7 +4524,7 @@
             F.net += c.net; F.withWaste += c.qty; R.floor += c.net * (1 + c.waste / 100) * p.sell;
           } else if (c.hourly) { Q.hourLo += c.amount; Q.hourHi += c.amountHi; R.hourLo += c.amount; R.hourHi += c.amountHi; Q.cost += c.mid * (p.cost || 0); }
           else { Q.cost += c.qty * c.costU; R.total += c.amount; }
-          Q.lines.push({ level: lv.name, room: r.name, stairs: '', step: groupName(groupKey(ln)), side: sideOf(p), sku: p.pendingName || p.sku, description: p.desc || '', quantity: +(c.hourly ? c.mid : c.qty).toFixed(2), unit: p.unit,
+          Q.lines.push({ level: lv.name, room: r.name, stairs: '', step: groupName(groupKey(ln)), side: sideOf(p), sku: p.pendingName || p.sku, description: clientDesc(p, ln), quantity: +(c.hourly ? c.mid : c.qty).toFixed(2), unit: p.unit,
             price: c.price, labor_price: c.laborU || undefined, coats: c.coats, amount: +(isFlooring(p) ? c.net * (1 + c.waste / 100) * p.sell : c.amount).toFixed(2), allowance: c.hourly || undefined, hours_low: c.hourly ? c.lo : undefined, hours_high: c.hourly ? c.hi : undefined,
             part: ln.part !== 'room' ? ln.part : undefined, waste_pct: isFlooring(p) ? c.waste : undefined, net_sqft: isFlooring(p) ? +c.net.toFixed(2) : undefined, not_in_app_yet: p.pending || undefined, cat: p.category || 'material' });
         });
@@ -4524,7 +4542,7 @@
     if (jobLines.length) {                               // whole-job items: their own heading, listed after the rooms
       var JR = { name: 'Whole job', color: '#8a8a84', lines: jobLines, total: 0, floor: 0, hourLo: 0, hourHi: 0, area: 0, warns: [] };
       jobLines.forEach(function (x) { var p = x.c.p; Q.cost += x.c.qty * (p.cost || 0); JR.total += x.c.amount;
-        Q.lines.push({ level: '', room: 'Whole job', stairs: '', step: isSub(p) ? 'Subcontracted services' : isFreight(p) ? 'Freight and delivery' : isMatLine(p) ? groupName('m:' + matGroupOf(p)) : STAGE_NAME[stageOf(p)], side: sideOf(p), sku: p.pendingName || p.sku, description: p.desc || '', quantity: +x.c.qty.toFixed(2), unit: p.unit, price: p.sell, labor_price: x.c.laborU || undefined, amount: +x.c.amount.toFixed(2), cat: p.category || 'material' }); });
+        Q.lines.push({ level: '', room: 'Whole job', stairs: '', step: isSub(p) ? 'Subcontracted services' : isFreight(p) ? 'Freight and delivery' : isMatLine(p) ? groupName('m:' + matGroupOf(p)) : STAGE_NAME[stageOf(p)], side: sideOf(p), sku: p.pendingName || p.sku, description: clientDesc(p, x.ln), quantity: +x.c.qty.toFixed(2), unit: p.unit, price: p.sell, labor_price: x.c.laborU || undefined, amount: +x.c.amount.toFixed(2), cat: p.category || 'material' }); });
       jobItems.forEach(function (j) { if (!CATMAP[j.sku]) JR.warns.push({ t: j.sku + ': not in the loaded catalog.' }); });
       Q.levels.push({ name: '', rooms: [JR], total: JR.total, job: true });
     }
@@ -5332,6 +5350,12 @@
       ci.addEventListener('change', function () { ln.coats = Math.max(1, Math.round(parseFloat(ci.value) || 1)); ch(); });
       ctl.appendChild(ci); ctl.appendChild(mk('span', { 'class': 'caption' }, 'coats' + (c.bare ? ' (first coat on bare wood)' : '')));
     }
+    var tv = topStepVent(p);
+    if (tv && !tv.wood) [['ventPattern', 'Pattern', VENT_PATTERNS], ['ventFinish', 'Finish', VENT_FINISHES]].forEach(function (o) {
+      var vs = mk('select', { 'aria-label': 'Vent ' + o[1].toLowerCase() }), op0 = mk('option', { value: '' }); op0.textContent = o[1] + ': to be selected'; vs.appendChild(op0);
+      o[2].forEach(function (n) { var op = mk('option', { value: n }); op.textContent = n; vs.appendChild(op); });
+      vs.value = ln[o[0]] || ''; vs.addEventListener('change', function () { ln[o[0]] = vs.value || undefined; ch(); }); ctl.appendChild(vs);
+    });
     if (isFlooring(p) && !ln.manual) {
       var wi = mk('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Waste percent', style: 'width:44px' }); wi.value = c.waste;
       wi.title = 'Waste: ' + c.wasteWhy + '. Clear it to go back to the rule.';
@@ -5893,7 +5917,9 @@
         curLevel = lv; rooms = rs; activeId = null; selectedId = null; selSet = []; patView = 'client'; zoom = { k: 1, dx: 0, dy: 0 };
         drag = null; edit = null; marquee = null; rectDrag = null; guides = []; snapTarget = null; hoverCorner = null; selStair = null; bgMode = null; autoCands = []; showScopes = false;
         var bg = lv.bg, bs = bg && bg.show; if (bg) bg.show = false;
-        var W0 = 1000, H0 = 680, T = 44, D = 2.2, pc = document.createElement('canvas');
+        // Portrait page: full width, and only as tall as the plan needs (a tall plan stops at the bottom of the page).
+        var W0 = 750, T = 44, D = 3, pb = bounds(null), pc = document.createElement('canvas');
+        var H0 = Math.round(Math.max(220, Math.min(950, pb ? (W0 - 112) * Math.max(pb.maxY - pb.minY, 1) / Math.max(pb.maxX - pb.minX, 1) + 112 : 680)));
         try { shot = { cv: pc, w: W0, h: H0, dpr: D }; draw(); } finally { shot = null; if (bg) bg.show = bs; }
         var cv = document.createElement('canvas'); cv.width = W0 * D; cv.height = (H0 + T) * D;
         var g = cv.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, cv.width, cv.height); g.scale(D, D);
@@ -6073,7 +6099,7 @@
     newPage(true);
     M.rows.forEach(function (r) {
       if (r.t === 'heading') {                           // room heading: darker band; the name is text (Hub's room), sq ft is a picture
-        var ex = HX[hN] || 0; need(90 + ex); y -= 14; var top = y, hb = tintOf(r.color, 0.22), bh = 24 + ex; openSeg(r.color);
+        var ex = Math.max(HX[hN] || 0, 13 * ((r.info || []).length || (r.area ? 1 : 0))); /* room for the sq ft or whole-box lines under the name */ need(90 + ex); y -= 14; var top = y, hb = tintOf(r.color, 0.22), bh = 24 + ex; openSeg(r.color);
         block(top, top - bh, r.color, 0.22); txt(C.item[0], top - 16, r.text, true, 11);
         if (r.area) pic(C.item[0], top - 35, 140, 13, hb, function (g) { g.font = '600 9px ' + FONT; g.fillStyle = '#444'; g.fillText(r.area, 0, 10); });
         (r.info || []).forEach(function (t, k) { pic(C.item[0], top - 35 - k * 13, 520, 13, hb, function (g) { g.font = '600 8.5px ' + FONT; g.fillStyle = '#444'; g.fillText(t, 0, 10); }); });
@@ -6106,7 +6132,7 @@
         var nl = []; r.lines.forEach(function (t) { wrapText((r.prefix !== undefined ? r.prefix : 'Note - ') + t, C.amtR - C.item[0] - 10, FS - 0.5).forEach(function (w) { nl.push(w); }); });
         var nh = nl.length * 12 + 8; need(nh + 30); var nt = y, nbg = tintOf(r.color, 0.07);
         block(nt, nt - nh, r.color, 0.07);
-        nl.forEach(function (w, k) { pic(C.item[0], nt - 14 - k * 12, 540, 13, nbg, function (g) { g.fillStyle = '#5a3d0c'; g.font = 'italic 8.5px ' + FONT; g.fillText(w, 0, 9.5); }); });
+        nl.forEach(function (w, k) { pic(C.item[0], nt - 14 - k * 12, 516, 13, nbg, function (g) { g.fillStyle = '#5a3d0c'; g.font = 'italic 8.5px ' + FONT; g.fillText(w, 0, 9.5); }); });
         line(L + 14, nt - nh, R - 10, nt - nh, 0.4, 0.9); y = nt - nh;
       }
       else if (r.t === 'sub' && r.color) {               // room total row: label and split are a picture, the amount is the lone subtotal Hub reads
@@ -6128,14 +6154,14 @@
       heads.forEach(function (h) { if (h.gap == null || h.gap > 1e8) return; var want = Math.max(0, Math.ceil(iso + 4 - (h.gap - h.ex))); if (want !== (HX[h.i] || 0)) { HX[h.i] = want; changed = true; } });
       if (!changed) break;
     }
-    var land = {};                                       // floor plan pages (landscape), after the totals; the plan is a picture so Hub reads nothing new
+    // floor plan pages (portrait, like the rest), after the totals; the plan is a picture so Hub reads nothing new
     (M.plans || []).forEach(function (pl) {
-      ops = []; pages.push(ops); land[pages.length - 1] = true;
+      ops = []; pages.push(ops);
       var nm = 'Im' + (imgs.length + 1); imgs.push({ nm: nm, w: pl.w, h: pl.h, data: pl.data });
-      var bw = H - 72, bh = W - 72, k = Math.min(bw / pl.w, bh / pl.h), iw = pl.w * k, ih = pl.h * k;
-      ops.push('q ' + iw.toFixed(2) + ' 0 0 ' + ih.toFixed(2) + ' ' + ((H - iw) / 2).toFixed(2) + ' ' + (W - 36 - ih).toFixed(2) + ' cm /' + nm + ' Do Q');
+      var bw = W - 72, bh = H - 86, k = Math.min(bw / pl.w, bh / pl.h), iw = pl.w * k, ih = pl.h * k;
+      ops.push('q ' + iw.toFixed(2) + ' 0 0 ' + ih.toFixed(2) + ' ' + ((W - iw) / 2).toFixed(2) + ' ' + (H - 36 - ih).toFixed(2) + ' cm /' + nm + ' Do Q');
     });
-    pages.forEach(function (p, i) { ops = p; txtR(land[i] ? H - 36 : R, 24, 'Page ' + (i + 1) + ' of ' + pages.length, false, 7); });
+    pages.forEach(function (p, i) { ops = p; txtR(R, 24, 'Page ' + (i + 1) + ' of ' + pages.length, false, 7); });
     // assemble the file: catalog, pages, fonts, then one image object per picture
     var objs = [], np = pages.length, imgBase = 5 + np * 2;
     objs[1] = '<< /Type /Catalog /Pages 2 0 R >>';
@@ -6146,7 +6172,7 @@
     var xo = imgs.map(function (im, j) { return '/' + im.nm + ' ' + (imgBase + j) + ' 0 R'; }).join(' ');
     pages.forEach(function (p, i) {
       var content = p.join('\n'), pn = 5 + i * 2;
-      objs[pn] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + (land[i] ? H + ' ' + W : W + ' ' + H) + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>' + (xo ? ' /XObject << ' + xo + ' >>' : '') + ' >> /Contents ' + (pn + 1) + ' 0 R >>';
+      objs[pn] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>' + (xo ? ' /XObject << ' + xo + ' >>' : '') + ' >> /Contents ' + (pn + 1) + ' 0 R >>';
       objs[pn + 1] = '<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream';
     });
     imgs.forEach(function (im, j) { objs[imgBase + j] = '<< /Type /XObject /Subtype /Image /Width ' + im.w + ' /Height ' + im.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + im.data.length + ' >>\nstream\n' + im.data + '\nendstream'; });
