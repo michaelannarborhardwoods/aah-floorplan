@@ -120,6 +120,7 @@
   .viewbar button.on, #bgTools button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
   .viewbar button, #underlay button { padding: 7px 12px; font-size: 14px; }
   #underlay input[type=text] { padding: 7px 10px; }
+  .swapFind { width: 100%; box-sizing: border-box; } .swapList .swapList { margin-top: 0; }
   .swapList { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; } .swapList .swapAlt { text-align: left; font-size: 13px; padding: 6px 10px; }
   #importbar { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
   #importbar button { padding: 7px 12px; font-size: 14px; }
@@ -4646,12 +4647,20 @@
   }
   // The glue goes with the install method, one auto glue line per room:
   //   standard (nail or staple) = R850T tubes for the close-out rows, 1 tube per 250 sq ft started
-  //   glue assist = R850T tubes, 17 / board width per 100 sq ft
+  //   glue assist = R850T tubes for a serpentine bead on every board (Michael 2026-12-21: "use Bona's rule", "we use a serpentine pattern"):
+  //     Bona R850T data sheet: 60 linear ft per 20 oz tube with a 1/4" bead, along the entire length of the board.
+  //     NWFA glue-assist: curve peaks about twice the board width apart, bead within 1" of the board edges.
+  //     This replaces the older 17 / board width (the catalog's tubesPer100In is no longer read).
   //   full glue-down = Quantum Flow pails, counted by the trowel picked on the glue line (the engineered trowel unless changed)
   // The glue line can be switched to another container of the same glue (the R850 tub instead of tubes) on the line itself.
   // Catalog fields: glueUse 'assist' (R850T tube, and the R850 tub with container 'tub' + tubesPerTub) or 'full' (Quantum Flow, galPerPail).
-  var CLOSEOUT_SF_PER_TUBE = 250;
-  function isBucket(p) { return !!p && (p.container ? /tub|pail|bucket/i.test(p.container) : /\b(tubs?|pails?|buckets?)\b/i.test(p.sku)); }
+  var CLOSEOUT_SF_PER_TUBE = 250, BEAD_FT_PER_TUBE = 60;
+  function serpentine(w) {                              // feet of serpentine bead per foot of board, for a board w inches wide
+    var k = Math.PI * Math.max(0, w - 2) / (2 * w), n = 200, t = 0;
+    for (var i = 0; i < n; i++) { var c = k * Math.cos(2 * Math.PI * (i + 0.5) / n); t += Math.sqrt(1 + c * c); }
+    return t / n;
+  }
+  function isBucket(p) { return !!p && (p.container ? /\b(tub|pail|bucket)s?\b/i.test(p.container) : /\b(tubs?|pails?|buckets?)\b/i.test(p.sku)); }
   function glueOptions(use) {                            // every container of the glue this install method uses, tubes first
     var hits = CAT.filter(function (p) { return use === 'full' ? p.glueUse === 'full' : p.glueUse === 'assist' || (stageOf(p) === 'adhesive' && /\bR?850/i.test(p.sku)); });
     return hits.sort(function (a, b) { return (isBucket(a) ? 1 : 0) - (isBucket(b) ? 1 : 0); });
@@ -4719,7 +4728,7 @@
     }
     var tubes, why;
     if (use === 'closeout') { tubes = Math.max(1, Math.ceil(sf / CLOSEOUT_SF_PER_TUBE)); why = 'close-out rows on a standard install: 1 tube per ' + CLOSEOUT_SF_PER_TUBE + ' sq ft, ' + Math.round(sf) + ' sq ft'; }
-    else { if (!(fl.p.width > 0)) return out({ qty: 0, why: 'board width missing on ' + fl.p.sku }); tubes = Math.ceil(sf * (+gp.tubesPer100In || 17) / fl.p.width / 100); why = 'glue assist: ' + Math.round(sf) + ' sq ft of ' + fmtIn(fl.p.width) + ' boards'; }
+    else { if (!(fl.p.width > 0)) return out({ qty: 0, why: 'board width missing on ' + fl.p.sku }); var bead = sf * 12 / fl.p.width * serpentine(+fl.p.width); tubes = Math.max(1, Math.ceil(bead / BEAD_FT_PER_TUBE)); why = 'glue assist: ' + Math.round(sf) + ' sq ft of ' + fmtIn(fl.p.width) + ' boards, about ' + Math.round(bead) + ' ft of serpentine bead at ' + BEAD_FT_PER_TUBE + ' ft per tube'; }
     if (!isBucket(gp)) return out({ qty: tubes, why: why + ' = ' + tubes + ' tube' + (tubes > 1 ? 's' : '') });
     var per = +gp.tubesPerTub;                           // a tub picked in place of tubes: counted from the tubes it replaces
     if (per > 0) { var n = Math.ceil(tubes / per); return out({ qty: n, why: why + ' = ' + tubes + ' tube' + (tubes > 1 ? 's' : '') + ', ' + per + ' tubes per tub' }); }
@@ -5207,7 +5216,7 @@
     out.left = left;
     return out;
   }
-  var prodOpen = {}, lineSeq = 1, swapLine = null;
+  var prodOpen = {}, lineSeq = 1, swapLine = null, aboveKeyboard = null;
   function lineId(ln) { if (!ln._id) ln._id = 'L' + (lineSeq++); return ln._id; }
   function unitShort(u) { return { SF: 'sf', LF: 'lf', EA: 'ea', SY: 'sy', HR: 'hr' }[u] || u; }
   function roomLines(r, host) {                          // one room's products, grouped by work type; returns the room total
@@ -5484,17 +5493,38 @@
     act.appendChild(sw); act.appendChild(rm);
     d.appendChild(act);
     if (ln.link) { var lk = mk('div', { 'class': 'caption' }); lk.textContent = ln.link === 'install' ? 'Follows the flooring and layout: ' + ((installFor(r) || {}).why || '') + '. Swapping it stops that.' : ln.link === 'glue' ? 'Follows the install method: ' + (gd ? gd.why : 'no glue rule for this room') + '. Remove it to stop that.' : 'Added because the layout is ' + r.layout.type + '. Goes away if the layout changes.'; d.insertBefore(lk, act); }
-    if (swapLine === ln) {                               // swap: other products of the same work type and unit, one tap each; the search below finds anything else
+    if (swapLine === ln) {                               // swap: type to search the whole catalog, or tap one of the same work type and unit
       var st0 = lineStage(ln), alts = CAT.filter(function (q) { return q !== p && q.unit === p.unit && stageOf(q) === st0; })
         .sort(function (a, b) { return String(a.pendingName || a.sku).localeCompare(String(b.pendingName || b.sku)); });
-      var box2 = mk('div', { 'class': 'swapList' });
-      box2.appendChild(mk('div', { 'class': 'caption' })).textContent = alts.length ? 'Swap ' + (p.pendingName || p.sku) + ' for (same work type, ' + unitShort(p.unit) + '; quantity and settings stay):' : 'No other ' + (STAGE_NAME[st0] || st0).toLowerCase() + ' products sold by ' + unitShort(p.unit) + '. Search below for one.';
-      alts.slice(0, 40).forEach(function (q) {
-        var b = mk('button', { 'class': 'swapAlt' }); b.textContent = (q.pendingName || q.sku) + ' · ' + money(q.sell) + '/' + unitShort(q.unit);
-        b.addEventListener('click', function () { addLine(r, q); });
-        box2.appendChild(b);
-      });
-      if (alts.length > 40) box2.appendChild(mk('div', { 'class': 'caption' })).textContent = (alts.length - 40) + ' more: search below.';
+      var box2 = mk('div', { 'class': 'swapList' }), hits2 = mk('div', { 'class': 'swapList' });
+      box2.appendChild(mk('div', { 'class': 'caption' })).textContent = 'Swap ' + (p.pendingName || p.sku) + ' for:';
+      var find = mk('input', { type: 'text', autocomplete: 'off', 'class': 'swapFind', placeholder: 'Type a product name to search', 'aria-label': 'Search for the product to swap in' });
+      var swapCap = function (t) { hits2.appendChild(mk('div', { 'class': 'caption' })).textContent = t; };
+      var swapBtns = function (list) {
+        list.forEach(function (q) {
+          var b = mk('button', { 'class': 'swapAlt' }); b.textContent = (q.pendingName || q.sku) + ' · ' + money(q.sell) + '/' + unitShort(q.unit);
+          b.addEventListener('click', function () { addLine(r, q); });
+          hits2.appendChild(b);
+        });
+      };
+      var swapShow = function () {
+        var t = find.value.trim(), same = alts, rest = [];
+        hits2.textContent = '';
+        if (t) {
+          same = prodSearchHits(t, function (q) { return alts.indexOf(q) >= 0; });
+          rest = prodSearchHits(t, function (q) { return q !== p && alts.indexOf(q) < 0; });
+          if (!same.length && !rest.length) { swapCap('No product matches that.'); return; }
+        } else swapCap(alts.length ? 'Same work type, sold by ' + unitShort(p.unit) + ':' : 'No other ' + (STAGE_NAME[st0] || st0).toLowerCase() + ' products sold by ' + unitShort(p.unit) + '. Type a name above to search everything.');
+        swapBtns(same.slice(0, 40));
+        if (same.length > 40) swapCap((same.length - 40) + ' more. Type ' + (t ? 'more of the name' : 'a name') + ' in the search box above to find them.');
+        if (rest.length) {
+          swapCap('Other products:'); swapBtns(rest.slice(0, 15));
+          if (rest.length > 15) swapCap((rest.length - 15) + ' more. Type more of the name in the search box above.');
+        }
+      };
+      find.addEventListener('input', swapShow);
+      box2.appendChild(find); box2.appendChild(hits2); swapShow(); if (aboveKeyboard) aboveKeyboard(find, hits2);
+      if (window.innerWidth > 760) setTimeout(function () { if (find.isConnected) find.focus({ preventScroll: true }); }, 0);
       d.appendChild(box2);
     }
     return d;
@@ -5504,6 +5534,12 @@
     if (swapLine && (r.products.indexOf(swapLine) >= 0)) {   // swap: same place, same settings, new product
       var keepStage = swapLine.stage && swapLine.stage !== stageOf(prodOf(swapLine)) ? swapLine.stage : null;
       if (swapLine.link === 'install') r.noAutoInstall = true;
+      if (swapLine.link === 'glue') r.noAutoGlue = true;   // or the automatic glue line comes straight back beside the new one
+      var was = prodOf(swapLine);
+      if (was && was.unit !== p.unit) {                  // sold another way: the old quantity means nothing, start over
+        swapLine.manual = false; swapLine.src = null; swapLine.qty = p.unit === 'EA' ? 1 : 0;
+        if ((p.hourly || p.unit === 'HR') && !(+swapLine.hi > 0)) { swapLine.lo = 1; swapLine.hi = 2; }
+      }
       swapLine.sku = p.sku; swapLine.snap = snapOf(p); swapLine.stage = keepStage; swapLine.link = null; if (p.unit === 'EA' && !swapLine.manual) swapLine.src = autoSrc(p);
       swapLine = null; prodSig = ''; render(); notifyChange(); return;
     }
@@ -6659,8 +6695,8 @@
     var secFold = {};
     el('showScopes').addEventListener('change', function () { showScopes = el('showScopes').checked; draw(); });
     el('prodSearch').addEventListener('input', function () { var r = byId(selectedId); if (r) renderProdSearch(r); });
-    (function () {                                       // phones: keep the search box and its results above the keyboard
-      var inp = el('prodSearch'), ins = el('inspector'), on = false, vv = window.visualViewport;
+    aboveKeyboard = function (inp, results) {            // phones: keep a search box and its results above the keyboard
+      var ins = el('inspector'), on = false, vv = window.visualViewport;
       function fit() {
         if (!on) return;
         ins.style.top = (vv ? vv.offsetTop : 0) + 'px'; ins.style.height = (vv ? vv.height : window.innerHeight) + 'px';
@@ -6672,12 +6708,13 @@
         setTimeout(function () { fit(); toTop(); }, 350);
       });
       inp.addEventListener('blur', function () {
-        setTimeout(function () { if (document.activeElement === inp) return; on = false; ins.classList.remove('kb'); ins.style.top = ''; ins.style.height = ''; }, 250);
+        setTimeout(function () { if (document.activeElement === inp) return; on = false; if (document.activeElement && document.activeElement.hasAttribute('data-kb')) return; ins.classList.remove('kb'); ins.style.top = ''; ins.style.height = ''; }, 250);
       });
       inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
-      el('prodResults').addEventListener('mousedown', function (e) { if (on) e.preventDefault(); });   // tapping a result keeps the keyboard up for the next search
-      if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
-    })();
+      results.addEventListener('mousedown', function (e) { if (on) e.preventDefault(); });   // tapping a result keeps the keyboard up for the next search
+      inp.setAttribute('data-kb', ''); if (vv) { var onVv = function () { if (!inp.isConnected) { vv.removeEventListener('resize', onVv); vv.removeEventListener('scroll', onVv); return; } fit(); }; vv.addEventListener('resize', onVv); vv.addEventListener('scroll', onVv); }
+    };
+    aboveKeyboard(el('prodSearch'), el('prodResults'));
     function runScope() { var r = byId(selectedId), t = el('scopeText').value.trim(); if (!r || !t) return; if (!CAT.length) { scopePrev = null; el('scopePrev').textContent = 'Load the product catalog first (File menu).'; return; } scopePrev = parseScope(t, r); renderScopePreview(r); }
     el('scopeGo').addEventListener('click', runScope);
     el('scopeText').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); runScope(); } });
