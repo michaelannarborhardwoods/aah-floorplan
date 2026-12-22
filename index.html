@@ -199,8 +199,18 @@
   #buildSide #measureDock { position: static; }
   #stage { position: relative; flex: 1 1 auto; min-width: 0; padding: 8px; }
   #stage canvas { width: 100%; height: 100%; margin: 0; }
-  #zoomBox { position: absolute; right: 18px; bottom: 18px; display: flex; gap: 6px; z-index: 4; }
+  #zoomBox { position: absolute; right: 26px; bottom: 26px; display: flex; gap: 6px; z-index: 4; }
   #zoomBox button { padding: 6px 12px; }
+  #zoomBox button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .sbar { position: absolute; z-index: 3; border-radius: 6px; background: color-mix(in srgb, var(--text) 8%, transparent); touch-action: none; }
+  .sbar.hidden { display: none; }
+  .sbar i { position: absolute; display: block; border-radius: 6px; background: color-mix(in srgb, var(--text) 42%, transparent); }
+  .sbar:hover i { background: color-mix(in srgb, var(--text) 62%, transparent); }
+  #cropBar { position: absolute; left: 18px; right: 260px; bottom: 22px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; max-width: 640px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); font-size: 13px; }
+  #cropBar.hidden { display: none; }
+  #cropBar span { flex: 1 1 200px; } #cropBar span.bad { color: var(--bad); } #cropBar input { width: 150px; }
+  #levelTabs button.lvDrop, #levelQuick button.lvDrop { outline: 2px dashed var(--accent); outline-offset: 2px; }
   #stage #underlay { position: absolute; right: 18px; top: 18px; max-width: min(560px, calc(100% - 36px)); max-height: calc(100% - 90px); overflow: auto; z-index: 5;
     margin: 0 !important; padding: 10px 12px !important; border: 1px solid var(--line) !important; border-radius: 12px; background: var(--card); box-shadow: 0 4px 16px rgba(0,0,0,.12); }
   #stage #underlay.idle { display: none; }
@@ -268,7 +278,7 @@
   .qSplit { font-size: 12px; font-weight: 600; } .qSum th { font-size: 12px; color: var(--muted); text-align: right; padding: 2px 6px; } .qSum th:first-child { text-align: left; }
   .qSum td:nth-child(n+2) { text-align: right; white-space: nowrap; }
   .qWarn { margin-top: 10px; font-size: 12px; color: var(--warn); display: flex; flex-direction: column; gap: 2px; }
-  #ulChip { position: absolute; left: 18px; bottom: 18px; right: 210px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px;
+  #ulChip { position: absolute; left: 18px; bottom: 22px; right: 280px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px;
     background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.12); font-size: 13px; max-width: 640px; }
   #ulChip.hidden { display: none; }
   #ulChip button { padding: 3px 9px; font-size: 13px; flex: none; }
@@ -277,7 +287,7 @@
   #ulChipText { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
   #ulChip.bad #ulChipText { color: var(--bad); }
   #topBar .tb.on, #buildBar button.on { box-shadow: inset 0 0 0 2px var(--accent); }
-  @media (max-width: 760px) { #ulChip { left: 8px; right: 8px; bottom: 60px; } }
+  @media (max-width: 760px) { #ulChip, #cropBar { left: 8px; right: 8px; bottom: 64px; } }
   .menuPanel { position: absolute; top: 8px; left: 8px; z-index: 8; width: min(420px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto; background: var(--card);
     border: 1px solid var(--line); border-radius: 12px; padding: 12px; box-shadow: 0 6px 22px rgba(0,0,0,.18); display: flex; flex-direction: column; gap: 10px; }
   .menuPanel .card { border: 0; padding: 0; margin: 0; background: transparent; }
@@ -452,6 +462,7 @@
         <button id="pdfPick" class="hidden">Choose PDF pages</button>
         <span class="row hidden" id="bgTools">
           <button id="scaleMode">Set scale</button>
+          <button id="cropBtn">Crop to a new level</button>
           <label class="chk"><input type="checkbox" id="bgShow" checked> Show image</label>
           <span class="caption">Fade</span><input type="range" id="bgOpacity" min="10" max="100" step="5" value="60" aria-label="Image opacity" style="width:100px">
           <button id="bgRemove">Remove image</button>
@@ -461,6 +472,8 @@
       <div class="row" id="levelTabs" role="tablist" aria-label="Floor levels"></div>
       <div class="row">
         <input id="levelName" type="text" autocomplete="off" aria-label="Level name">
+        <button id="levelUp" title="Move this level one place earlier">&larr; Move earlier</button>
+        <button id="levelDown" title="Move this level one place later">Move later &rarr;</button>
         <button id="levelRemove">Remove level</button>
       </div>
     </div>
@@ -481,7 +494,7 @@
       <canvas id="plan" aria-label="Floorplan sketch"></canvas>
     </div>
     <div class="row viewbar" id="viewbar" style="margin-top:8px">
-      <button id="zoomOut" aria-label="Zoom out">&minus;</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomFit">Fit</button>
+      <button id="handBtn" aria-label="Move the view: click and drag" aria-pressed="false" title="Hand: click and drag to move around the plan">Hand</button><button id="zoomOut" aria-label="Zoom out">&minus;</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomFit">Fit</button>
       <button id="measureMode">Measure</button>
       <button id="traceMode">Draw room</button>
       <button id="autoMode">Auto trace</button>
@@ -489,7 +502,7 @@
     </div>
     <details class="tips" id="tips"><summary>Tips</summary>
       <div class="caption">Top of the screen is N. Drag a room to move it; its corners snap to other rooms' corners. Click a room, then drag its corner squares to straighten it. Press Curve walls to get the diamonds that curve a wall. Double-click a wall to add a dot that a new room can start from; right-click a dot to remove it.</div>
-      <div class="caption">Zoom: + and &minus; keys, mouse wheel (in full screen or while drawing), or two-finger pinch. Drag empty space to pan (in Edit plan, dragging empty space with the mouse selects rooms: pan there with the middle button (wheel click), Space+drag, or two fingers). Home = fit.</div>
+      <div class="caption">Zoom: + and &minus; keys, mouse wheel (in full screen or while drawing), or two-finger pinch. Drag empty space to pan (in Edit plan, dragging empty space with the mouse selects rooms: pan there with the Hand button, the scroll bars, the middle button (wheel click), Space+drag, or two fingers). Home = fit. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste the selected rooms, on this level or another.</div>
     </details>
     <div id="underlay" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--line)">
       <button id="bgClose" type="button" aria-label="Close this message" title="Close (Esc)" style="float:right;margin:0 0 6px 8px;padding:2px 10px;font-size:16px;line-height:1.4">&times;</button>
@@ -889,9 +902,11 @@
     else { rooms = lv.rooms; activeId = lv.activeId; selectedId = lv.selectedId; selectedDir = lv.selectedDir; autoPicked = lv.autoPicked; }
     pending = null; selDot = null; selCorner = null; selWall = null; selCut = null; cutMode = false; selStair = null; dotsMode = false; drag = null; edit = null; snapTarget = null; guides = [];
     bgMode = null; bgPts = []; bgHover = null; bgDown = null; panning = null; measureFt = null; bgNote = null; autoSt = null; autoCands = []; autoTool = 'rooms'; autoBuildPt = null;
+    if (cropMode) setCropOff();
   }
+  function setCropOff() { cropMode = false; cropBox = null; cropDrag = false; cropMsg = null; el('plan').style.cursor = handMode ? 'grab' : 'default'; renderCrop(); }
   function levelRooms(lv) { return lv === curLevel ? rooms : (lv.rooms || []); }
-  function switchLevel(lv) { if (lv === curLevel) return; saveLevelState(); loadLevel(lv); render(); }
+  function switchLevel(lv) { if (lv === curLevel) return; saveLevelState(); loadLevel(lv); if (clip) clipNote(); render(); }
   function uniqueLevelName() {
     var n = levels.length + 1, name;
     for (;;) { name = 'Level ' + n; if (!levels.some(function (l) { return l.name === name; })) return name; n++; }
@@ -916,9 +931,197 @@
     return out.sort(function (a, b) { var ia = STAGE_DEFS.findIndex(function (d) { return d[1] === a.work_type; }), ib = STAGE_DEFS.findIndex(function (d) { return d[1] === b.work_type; }); return ia - ib || (a.unit < b.unit ? -1 : 1); });
   }
   function startFresh() {
-    jobItems = []; jobMinOff = false;
+    jobItems = []; jobMinOff = false; clip = null;
+    if (el('levelQuick')) el('levelQuick').removeAttribute('data-sig');
     idCounter = 1; levelCounter = 1; stairCounter = 1; levels = []; curLevel = null; rooms = [];
     var lv = newLevel('Main floor'); levels.push(lv); loadLevel(lv);
+  }
+
+  // ---------- order of the floor levels ----------
+  var dragLv = null;                                     // the level tab or chip being dragged to a new place
+  function moveLevel(lv, to) {
+    var i = levels.indexOf(lv); to = Math.max(0, Math.min(levels.length - 1, to));
+    if (i < 0 || i === to) return;
+    levels.splice(i, 1); levels.splice(to, 0, lv); render(); notifyChange();
+  }
+  function levelDrag(b, lv) {                            // drag a tab or chip onto another one to take its place
+    b.draggable = true;
+    b.addEventListener('dragstart', function (e) { dragLv = lv; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', lv.name || 'level'); });
+    b.addEventListener('dragend', function () { dragLv = null; });
+    b.addEventListener('dragover', function (e) { if (dragLv && dragLv !== lv) { e.preventDefault(); b.classList.add('lvDrop'); } });
+    b.addEventListener('dragleave', function () { b.classList.remove('lvDrop'); });
+    b.addEventListener('drop', function (e) { if (!dragLv) return; e.preventDefault(); var d = dragLv; dragLv = null; b.classList.remove('lvDrop'); moveLevel(d, levels.indexOf(lv)); });
+  }
+
+  // ---------- cut, copy and paste rooms ----------
+  // Copy keeps its own copies of the rooms. Cut only marks them: they stay where they are until they are pasted, so nothing can be lost.
+  var clip = null;                                       // { cut, rooms, from: level, n: times pasted }
+  function plural(n) { return n + (n === 1 ? ' room' : ' rooms'); }
+  function cloneRoom(r) {
+    var c = JSON.parse(JSON.stringify(r, function (k, v) { return k.charAt(0) === '_' ? undefined : v; }));
+    if (c.opts && c.opts.length > 1) c.products = c.opts[c.optCur || 0].products;   // the option being edited IS the room's product list
+    return c;
+  }
+  function clipNote() {
+    bgNote = clip ? { text: plural(clip.rooms.length) + (clip.cut ? ' cut' : ' copied') + '. Go to the level you want and press Paste.' + (clip.cut ? ' They stay here until then.' : '') } : null;
+    renderUnderlay();
+  }
+  function clipRooms(cut) {
+    var ids = selIds(), list = rooms.filter(function (r) { return ids.indexOf(r.id) >= 0 && r.closed && r.origin; });
+    if (!list.length) { bgNote = { text: 'Select a room first: click one, or use Select to pick several.', bad: true }; renderUnderlay(); return false; }
+    clip = { cut: cut, rooms: cut ? list : list.map(cloneRoom), from: curLevel, n: 0 };
+    clipNote(); renderShell(); return true;
+  }
+  function roomsBox(list) {
+    var B = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+    list.forEach(function (r) { outlinePoints(r).forEach(function (p) { B.minX = Math.min(B.minX, p.x); B.maxX = Math.max(B.maxX, p.x); B.minY = Math.min(B.minY, p.y); B.maxY = Math.max(B.maxY, p.y); }); });
+    return B;
+  }
+  function unpair(list, all) {                           // doors shared with a room that is no longer next door become that room's own door
+    var seen = {};
+    all.forEach(function (r) { (r.openings || []).forEach(function (o) { if (o.pair) seen[o.pair] = (seen[o.pair] || 0) + 1; }); });
+    list.forEach(function (r) { (r.openings || []).forEach(function (o) { if (o.pair && seen[o.pair] < 2) { delete o.pair; delete o.mirror; } }); });
+  }
+  function pasteRooms() {
+    if (!clip) return false;
+    if (appMode !== 'edit') setMode('edit');
+    var same = clip.from === curLevel, cut = clip.cut, list;
+    if (cut) {
+      var src = levelRooms(clip.from); list = clip.rooms.filter(function (r) { return src.indexOf(r) >= 0; });
+      if (levels.indexOf(clip.from) < 0 || !list.length) { clip = null; bgNote = { text: 'The cut rooms are no longer on the plan.', bad: true }; renderUnderlay(); renderShell(); return true; }
+      var rest = src.filter(function (r) { return list.indexOf(r) < 0; });
+      unpair(list, list); unpair(rest, rest);
+      if (same) rooms = rest; else { clip.from.rooms = rest; if (!rest.some(function (r) { return r.id === clip.from.selectedId; })) clip.from.selectedId = null; }
+    } else {
+      list = clip.rooms.map(cloneRoom); unpair(list, list);
+      var np = {};
+      list.forEach(function (r) {
+        r.id = idCounter++; if (same) r.color = PALETTE[(r.id - 1) % PALETTE.length];
+        (r.openings || []).forEach(function (o) { if (o.pair) o.pair = np[o.pair] || (np[o.pair] = 'p' + Date.now().toString(36) + (pairSeq++)); });
+      });
+    }
+    // where they land: the same spot on another floor; beside the originals on the same one, or when that spot is taken
+    var B = roomsBox(list), W = B.maxX - B.minX, dx = 0, dy = 0, b = curBg();
+    function taken(ox) { return rooms.some(function (q) { if (!q.closed) return false; var Q = roomsBox([q]); return Q.minX < B.maxX + ox - 0.1 && Q.maxX > B.minX + ox + 0.1 && Q.minY < B.maxY + dy - 0.1 && Q.maxY > B.minY + dy + 0.1; }); }
+    if (!same && b && b.show) {                          // a level with its own print: keep them on the print
+      var R0 = bgRect(b);
+      if (B.maxX < R0.minX || B.minX > R0.maxX || B.maxY < R0.minY || B.minY > R0.maxY) { dx = (R0.minX + R0.maxX - B.minX - B.maxX) / 2; dy = (R0.minY + R0.maxY - B.minY - B.maxY) / 2; }
+    }
+    if (same || taken(dx)) { if (same) dx = W + 2; for (var g = 0; g < 200 && taken(dx); g++) dx += g ? 2 : (same ? 2 : W + 2); }
+    var act = active(), used = {};
+    rooms.forEach(function (q) { if (q !== act || q.walls.length) used[q.name] = 1; });
+    list.forEach(function (r) {
+      r.origin = { x: r.origin.x + dx, y: r.origin.y + dy }; r.attached = false;
+      if (used[r.name]) { var base = r.name.replace(/ \((copy|\d+)\)$/, ''), k = 2; while (used[base + ' (' + k + ')']) k++; r.name = base.slice(0, 74) + ' (' + k + ')'; }
+      used[r.name] = 1;
+      if (act && rooms.indexOf(act) >= 0) rooms.splice(rooms.indexOf(act), 0, r); else rooms.push(r);
+    });
+    if (act && !act.walls.length && used[act.name]) { for (var m = 1; used['Room ' + m]; m++) { /* next free number */ } act.name = 'Room ' + m; }
+    var ids = list.map(function (r) { return r.id; });
+    selSet = ids.length > 1 ? ids : []; selectedId = ids[ids.length - 1]; selCorner = null; selWall = null; selDot = null; selCut = null; prodSig = ''; insSig = '';
+    if (cut) clip = null; else clip.n++;
+    zoom = { k: 1, dx: 0, dy: 0 };
+    render();
+    bgNote = { text: plural(list.length) + (cut ? ' moved to ' : ' pasted on ') + (curLevel.name || 'this level') + '. Drag any of them to put them in place.' + (cut ? '' : ' Paste again for another copy.') };
+    renderUnderlay(); renderShell(); notifyChange(); return true;
+  }
+
+  // ---------- crop the plan image to a new level ----------
+  var handMode = false;                                  // Hand: a plain click and drag moves the view
+  var cropMode = false, cropBox = null, cropDrag = false, cropMsg = null;   // cropBox: { a, b } in plan feet
+  function setHand(on) { handMode = on; el('plan').style.cursor = on ? 'grab' : (bgMode || rectMode || cropMode || selMode ? 'crosshair' : 'default'); renderHand(); }
+  function renderHand() { var b = el('handBtn'); if (b) { b.classList.toggle('on', handMode); b.setAttribute('aria-pressed', handMode ? 'true' : 'false'); } }
+  function setCrop(on) {
+    var was = cropMode;
+    if (on) { setBgMode(null); if (rectMode) setRectMode(false); noteMode = false; selMode = false; ventMode = false; transMode = false; openMode = null; dotsMode = false; cutMode = false; bgNote = null; setHand(false); selectedId = null; selSet = []; }
+    cropMode = on; cropBox = null; cropDrag = false; cropMsg = null;
+    if (on) el('cropName').value = uniqueLevelName();
+    if (on || was) { el('plan').style.cursor = on ? 'crosshair' : 'default'; renderCrop(); renderUnderlay(); render(); }
+  }
+  function cropPt(s) { var R = bgRect(curBg()), p = toPlan(s); return { x: Math.max(R.minX, Math.min(R.maxX, p.x)), y: Math.max(R.minY, Math.min(R.maxY, p.y)) }; }
+  function cropPx() {                                    // the box in image pixels, or null if it is too small to use
+    var b = curBg(); if (!b || !cropBox) return null;
+    var x0 = Math.round((Math.min(cropBox.a.x, cropBox.b.x) - b.ox) / b.s), x1 = Math.round((Math.max(cropBox.a.x, cropBox.b.x) - b.ox) / b.s);
+    var y0 = Math.round((b.oy - Math.max(cropBox.a.y, cropBox.b.y)) / b.s), y1 = Math.round((b.oy - Math.min(cropBox.a.y, cropBox.b.y)) / b.s);
+    return x1 - x0 >= 20 && y1 - y0 >= 20 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  }
+  function renderCrop() {
+    var bar = el('cropBar'); if (!bar) return; bar.classList.toggle('hidden', !cropMode); if (!cropMode) return;
+    var ok = !cropDrag && !!cropPx();
+    el('cropText').textContent = cropMsg ? cropMsg.text : ok ? 'Name the new level, then save. Drag again to change the box.' : 'Drag a box around the part you want.';
+    el('cropText').classList.toggle('bad', !!(cropMsg && cropMsg.bad));
+    el('cropName').classList.toggle('hidden', !ok); el('cropSave').classList.toggle('hidden', !ok);
+  }
+  function cropSource(b, P) {                            // the sharpest copy still at hand: the PDF page, else the original image, else the saved one
+    function from(src, sw, sh) {
+      var fx = sw / b.w, fy = sh / b.h, k = Math.min(1, BG_MAX_PX / Math.max(P.w * fx, P.h * fy)), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(P.w * fx * k)); c.height = Math.max(1, Math.round(P.h * fy * k));
+      var x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height);
+      x.drawImage(src, P.x * fx, P.y * fy, P.w * fx, P.h * fy, 0, 0, c.width, c.height); return c;
+    }
+    var saved = function () { return from(b.img, b.w, b.h); };
+    if (b.pdfRef && b.pdfPage) {
+      var full = Math.max(b.w, b.h), want = Math.min(7000, full * BG_MAX_PX / Math.max(P.w, P.h));
+      return renderPdfPage(b.pdfRef, b.pdfPage, want, 20).then(function (r) { return from(r.canvas, r.canvas.width, r.canvas.height); }).catch(saved);
+    }
+    return Promise.resolve(b.hi ? from(b.hi, b.hi.naturalWidth, b.hi.naturalHeight) : saved());
+  }
+  function saveCrop() {
+    var b = curBg(), P = cropPx(), lv0 = curLevel; if (!b || !P || !b.img || !b.img.complete) return;
+    if (levels.length >= 50) { cropMsg = { text: 'A plan can have up to 50 levels.', bad: true }; renderCrop(); return; }
+    var name = el('cropName').value.trim().slice(0, 80) || uniqueLevelName();
+    el('cropSave').disabled = true; cropMsg = { text: 'Saving...' }; renderCrop();
+    cropSource(b, P).then(function (c) {
+      var lv = newLevel(name);
+      // same place and scale as on the full print, so rooms already drawn over it still line up when they are moved to the new level
+      lv.bg = { name: (b.name + ' (cropped)').slice(0, 120), w: c.width, h: c.height, data: c.toDataURL('image/jpeg', 0.9), ox: b.ox + P.x * b.s, oy: b.oy - P.y * b.s, s: P.w * b.s / c.width,
+        scaled: b.scaled, show: true, opacity: b.opacity, pdfRef: null, pdfPage: 0, paper: b.paper ? b.paper * P.w / b.w : null, scaleSrc: b.scaleSrc, checked: b.checked };
+      loadBgImage(lv.bg); levels.push(lv);
+      if (cropMode && curLevel === lv0) { cropBox = null; cropMsg = { text: 'Saved to ' + name + '. Drag another box, or press Done.' }; el('cropName').value = uniqueLevelName(); }
+      render(); notifyChange();
+    }).catch(function () { cropMsg = { text: 'Could not crop that image. Try importing it again.', bad: true }; }).then(function () { el('cropSave').disabled = false; renderCrop(); });
+  }
+  function drawCrop(ctx, C, w, h) {
+    if (!cropMode || !cropBox) return;
+    var p1 = toScreen({ x: Math.min(cropBox.a.x, cropBox.b.x), y: Math.max(cropBox.a.y, cropBox.b.y) }), p2 = toScreen({ x: Math.max(cropBox.a.x, cropBox.b.x), y: Math.min(cropBox.a.y, cropBox.b.y) });
+    ctx.save(); ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.rect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y); ctx.fill('evenodd');
+    ctx.strokeStyle = C.acc; ctx.lineWidth = 2; ctx.strokeRect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y); ctx.restore();
+  }
+
+  // ---------- scroll bars ----------
+  var sbDrag = null;                                     // { v, at, total, len }: a scroll bar being dragged
+  function sbSpan(v) {                                   // everything on the plan along one way, in screen pixels, with a little room around it
+    var cv = el('plan'), size = v ? cv.clientHeight : cv.clientWidth, b = bounds(null), g = curBg();
+    if (g && g.show) { var R = bgRect(g); b = b ? { minX: Math.min(b.minX, R.minX), maxX: Math.max(b.maxX, R.maxX), minY: Math.min(b.minY, R.minY), maxY: Math.max(b.maxY, R.maxY) } : R; }
+    if (!b) return null;
+    var p = toScreen({ x: b.minX, y: b.maxY }), q = toScreen({ x: b.maxX, y: b.minY }), lo = v ? p.y : p.x, hi = v ? q.y : q.x;
+    return { lo: Math.min(0, lo - 20), hi: Math.max(size, hi + 20), size: size, need: lo < -1 || hi > size + 1 };
+  }
+  function renderBars() {
+    var cv = el('plan'); if (!el('sbH') || !view) return;
+    [false, true].forEach(function (v) {
+      var bar = el(v ? 'sbV' : 'sbH'), S = sbSpan(v), on = !!S && (S.need || !!(sbDrag && sbDrag.v === v));
+      bar.classList.toggle('hidden', !on); if (!on) return;
+      var len = (v ? cv.clientHeight : cv.clientWidth) - 16, tot = S.hi - S.lo, t = bar.firstChild, th = Math.max(28, len * S.size / tot), at = tot > S.size ? (len - th) * (0 - S.lo) / (tot - S.size) : 0;
+      if (v) { bar.style.cssText = 'left:' + (cv.offsetLeft + cv.clientWidth - 13) + 'px;top:' + (cv.offsetTop + 2) + 'px;width:12px;height:' + len + 'px'; t.style.cssText = 'left:2px;width:8px;top:' + at + 'px;height:' + th + 'px'; }
+      else { bar.style.cssText = 'top:' + (cv.offsetTop + cv.clientHeight - 13) + 'px;left:' + (cv.offsetLeft + 2) + 'px;height:12px;width:' + len + 'px'; t.style.cssText = 'top:2px;height:8px;left:' + at + 'px;width:' + th + 'px'; }
+    });
+  }
+  function wireBar(v) {
+    var bar = el(v ? 'sbV' : 'sbH');
+    bar.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); var S = sbSpan(v); if (!S) return;
+      var R = bar.getBoundingClientRect(), T = bar.firstChild.getBoundingClientRect(), len = v ? R.height : R.width, th = v ? T.height : T.width, at = v ? e.clientY : e.clientX, a0 = v ? T.top : T.left;
+      if (at < a0 || at > a0 + th) { zoom[v ? 'dy' : 'dx'] += (at < a0 ? 1 : -1) * S.size * 0.9; draw(); return; }   // click beside the thumb: one screen over
+      sbDrag = { v: v, at: at, per: (S.hi - S.lo - S.size) / Math.max(1, len - th) }; try { bar.setPointerCapture(e.pointerId); } catch (err) { /* not essential */ }
+    });
+    bar.addEventListener('pointermove', function (e) {
+      if (!sbDrag || sbDrag.v !== v) return; var at = v ? e.clientY : e.clientX, S = sbSpan(v), d = (at - sbDrag.at) * sbDrag.per; sbDrag.at = at;
+      d = d > 0 ? Math.min(d, S.hi - S.size) : Math.max(d, S.lo);                    // stop at the ends
+      zoom[v ? 'dy' : 'dx'] -= d; draw();
+    });
+    function end() { sbDrag = null; draw(); }
+    bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
   }
 
   // ---------- geometry ----------
@@ -1905,13 +2108,14 @@
     levels.forEach(function (lv) {
       var b = document.createElement('button'); b.textContent = lv.name || '(unnamed)'; b.setAttribute('role', 'tab');
       b.setAttribute('data-level', lv.id); b.classList.toggle('on', lv === curLevel);
-      b.addEventListener('click', function () { switchLevel(lv); });
+      b.addEventListener('click', function () { switchLevel(lv); }); levelDrag(b, lv);
       tabs.appendChild(b);
     });
     var add = document.createElement('button'); add.textContent = '+ Add level'; add.id = 'levelAdd';
     add.addEventListener('click', addLevel); tabs.appendChild(add);
     if (document.activeElement !== el('levelName')) el('levelName').value = curLevel.name;
     el('levelRemove').disabled = levels.length < 2;
+    el('levelUp').disabled = levels.indexOf(curLevel) <= 0; el('levelDown').disabled = levels.indexOf(curLevel) >= levels.length - 1;
     renderLevelQuick();
   }
   var levelHoverT = null;
@@ -1923,7 +2127,7 @@
     levels.forEach(function (lv) {
       var b = mk('button'); b.textContent = lv.name || '(unnamed)'; b.classList.toggle('on', lv === curLevel);
       b.title = 'Show ' + (lv.name || 'this level') + '. While dragging a product, hold it here to switch levels.';
-      b.addEventListener('click', function () { switchLevel(lv); });
+      b.addEventListener('click', function () { switchLevel(lv); }); levelDrag(b, lv);
       b.addEventListener('dragover', function (e) {
         if (!dragSku && !dragLine) return; e.preventDefault(); b.classList.add('dropHover');
         if (lv !== curLevel && !levelHoverT) levelHoverT = setTimeout(function () { levelHoverT = null; switchLevel(lv); }, 450);
@@ -2229,6 +2433,7 @@
     if (patView !== 'client') { drawNotes(ctx, C); drawNotesLegend(ctx, C, w, h); }
     if (showScopes) drawScopeLegend(ctx, C, w);
     if (marquee) { var m0 = marquee.s0, m1 = marquee.s1; ctx.save(); ctx.fillStyle = C.acc; ctx.globalAlpha = 0.1; ctx.fillRect(Math.min(m0.x, m1.x), Math.min(m0.y, m1.y), Math.abs(m1.x - m0.x), Math.abs(m1.y - m0.y)); ctx.globalAlpha = 1; ctx.strokeStyle = C.acc; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5; ctx.strokeRect(Math.min(m0.x, m1.x), Math.min(m0.y, m1.y), Math.abs(m1.x - m0.x), Math.abs(m1.y - m0.y)); ctx.restore(); }
+    if (!shot) drawCrop(ctx, C, w, h);
     if (rectDrag) {                                      // the rectangle being dragged, with its sizes
       var ra = rectDrag.a, rb = rectDrag.b, p1 = toScreen({ x: Math.min(ra.x, rb.x), y: Math.max(ra.y, rb.y) }), p2 = toScreen({ x: Math.max(ra.x, rb.x), y: Math.min(ra.y, rb.y) });
       var rw = Math.abs(rb.x - ra.x), rl = Math.abs(rb.y - ra.y);
@@ -2241,6 +2446,7 @@
       if (rw > 0 && rl > 0) lab((rw * rl).toFixed(1) + ' sq ft', (p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
       ctx.restore();
     }
+    if (!shot) renderBars();
   }
 
   function drawStair(ctx, st, C) {
@@ -2763,9 +2969,10 @@
   function onDown(e) {
     if (!view) return;
     if (openMenu) showMenu(null);                        // menus fold away when you go back to the plan
-    if (e.button === 1 || spaceDown) {                    // middle button, or Space held: pan
+    if (e.button === 1 || spaceDown || handMode) {        // middle button, Space held, or the Hand: pan
       var sp = evPos(e); panning = { last: sp, s0: sp, moved: true }; try { el('plan').setPointerCapture(e.pointerId); } catch (err) { /* not essential */ } el('plan').style.cursor = 'grabbing'; return;
     }
+    if (cropMode) { var c0 = cropPt(evPos(e)); cropBox = { a: c0, b: c0 }; cropDrag = true; cropMsg = null; try { el('plan').setPointerCapture(e.pointerId); } catch (err) { /* not essential */ } renderCrop(); draw(); return; }
     if (rectMode && wallAt(evPos(e)) && !anchorAt(evPos(e))) { /* on a wall of the selected room: drag it to resize, as usual */ }
     else if (rectMode) { var p0 = rectPoint(evPos(e)); rectDrag = { a: p0, b: p0 }; try { el('plan').setPointerCapture(e.pointerId); } catch (err) { /* not essential */ } draw(); return; }
     if (bgMode) {                                        // picking points for Set scale / Measure; a drag pans instead
@@ -2863,6 +3070,9 @@
   function onMove(e) {
     if (!view) return;
     var s = evPos(e);
+    if (cropDrag) { cropBox.b = cropPt(s); draw(); return; }
+    if (cropMode && !panning) return;
+    if (handMode && !panning) { el('plan').style.cursor = 'grab'; return; }
     if (rectDrag) { rectDrag.b = rectPoint(s); draw(); return; }
     if (marquee) { marquee.s1 = s; draw(); return; }
     if (edit && edit.kind === 'patstart') {
@@ -2950,6 +3160,7 @@
   }
 
   function onUp() {
+    if (cropDrag) { cropDrag = false; if (!cropPx()) cropBox = null; renderCrop(); draw(); return; }
     if (rectDrag) {
       var A = rectDrag.a, Bq = rectDrag.b; rectDrag = null;
       var x0 = Math.min(A.x, Bq.x), x1 = Math.max(A.x, Bq.x), y0 = Math.min(A.y, Bq.y), y1 = Math.max(A.y, Bq.y), w = x1 - x0, l = y1 - y0;
@@ -2971,7 +3182,7 @@
       selSet = got.length > 1 ? got : []; selectedId = got.length ? got[got.length - 1] : null;
       render(); return;
     }
-    if (panning) { panning = null; el('plan').style.cursor = spaceDown ? 'grab' : 'default'; return; }
+    if (panning) { panning = null; el('plan').style.cursor = spaceDown || handMode ? 'grab' : cropMode || rectMode || bgMode || selMode ? 'crosshair' : 'default'; return; }
     if (edit && specialKind(edit.kind)) { specialUp(); return; }
     if (edit) {
       var ed = edit; edit = null; snapTarget = null; guides = [];
@@ -3270,11 +3481,13 @@
       newLevels.push(lv);
     });
     // everything checked: swap it in
+    clip = null;
     setEstInfo(obj.estimate);
     jobMinOff = obj.minimum_off === true;
     jobItems = (Array.isArray(obj.job_items) ? obj.job_items : []).filter(function (j) { return j && typeof j.sku === 'string' && fin(j.qty); }).slice(0, 200).map(function (j) { var o = { sku: j.sku.slice(0, 200), qty: Math.max(0, j.qty) };
       if (j.snap && typeof j.snap === 'object' && j.snap.sku === o.sku && typeof j.snap.unit === 'string' && fin(j.snap.sell)) { o.snap = snapOf(j.snap); if (!CATMAP[o.sku]) CATMAP[o.sku] = o.snap; }   // a repair pack for the whole job carries its own price
       return o; });
+    if (el('levelQuick')) el('levelQuick').removeAttribute('data-sig');   // the level chips belong to the plan that was open: build them again
     levels = newLevels; zoom = { k: 1, dx: 0, dy: 0 }; levels.forEach(function (lv) { if (lv.bg) loadBgImage(lv.bg); }); idCounter = newId; levelCounter = lvId; stairCounter = 1;
     levels.forEach(function (lv) { lv.stairs.forEach(function (st) { st.id = stairCounter++; }); });
     levels.forEach(function (lv) {
@@ -3302,7 +3515,7 @@
     im.src = b.data;
   }
   var rectMode = false, rectDrag = null;                 // drag a rectangle: press one corner, drag to the opposite one
-  function setRectMode(on) { rectMode = on; rectDrag = null; if (on) bgNote = null; if (on && bgMode) setBgMode(null); el('plan').style.cursor = on ? 'crosshair' : 'default'; renderUnderlay(); render(); }
+  function setRectMode(on) { rectMode = on; rectDrag = null; if (on) { if (cropMode) setCropOff(); handMode = false; renderHand(); } if (on) bgNote = null; if (on && bgMode) setBgMode(null); el('plan').style.cursor = on ? 'crosshair' : 'default'; renderUnderlay(); render(); }
   function rectPoint(s) {                                // snap to a nearby room corner, else to the nearest inch
     var a = anchorAt(s); if (a && a.kind === 'corner') return { x: a.x, y: a.y, snap: true };
     var p = toPlan(s); return { x: Math.round(p.x * 12) / 12, y: Math.round(p.y * 12) / 12 };
@@ -3311,6 +3524,7 @@
   function setBgMode(m) {
     if (m) { ventMode = false; noteMode = false; transMode = false; selMode = false; }
     if (m && rectMode) { rectMode = false; rectDrag = null; }
+    if (m) { if (cropMode) setCropOff(); handMode = false; renderHand(); }   // picking a tool puts the hand away
     ulOpen = m === 'auto';                               // Find rooms needs its settings; the other tools start minimized
     bgMode = m; bgPts = []; bgHover = null; measureFt = null; bgNote = null; bgDown = null; el('checkLen').value = '';
     if (m !== 'auto') autoCands = [];
@@ -3346,7 +3560,7 @@
     if (isPdf) { importPdf(f); return; }
     if (!/^image\//.test(f.type)) { bgNote = { text: 'That file type is not supported. Use a PNG, JPG or PDF.', bad: true }; renderUnderlay(); return; }
     var url = URL.createObjectURL(f), im = new Image();
-    im.onload = function () { URL.revokeObjectURL(url); setBg(drawFit(im, im.naturalWidth, im.naturalHeight), f.name || 'Pasted image'); };
+    im.onload = function () { URL.revokeObjectURL(url); setBg(drawFit(im, im.naturalWidth, im.naturalHeight), f.name || 'Pasted image'); if (Math.max(im.naturalWidth, im.naturalHeight) > BG_MAX_PX) curLevel.bg.hi = im; };   // the full-size original, until the plan is closed: a crop from it is sharper
     im.onerror = function () { URL.revokeObjectURL(url); bgNote = { text: 'Could not read that image. Use PNG, JPG or PDF (iPhone HEIC photos are not supported; screenshot it instead).', bad: true }; renderUnderlay(); };
     im.src = url;
   }
@@ -6549,6 +6763,7 @@
     draw: '<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>', rect: '<rect x="4" y="6" width="16" height="12" rx="1"/><path d="M4 6l-1-1M20 18l1 1"/>', measure: '<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>',
     stairs: '<path d="M4 20h5v-5h5v-5h6"/>', select: '<rect x="4" y="4" width="16" height="16" rx="1" stroke-dasharray="3 2.5"/><path d="M10 10l7 3-3 1-1 3z"/>', selall: '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>', note: '<path d="M12 21s-6-5.6-6-10a6 6 0 0 1 12 0c0 4.4-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>', level: '<path d="M12 4l8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4"/><path d="M4 16l8 4 8-4"/>',
     rooms: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="5" cy="6" r="1"/><circle cx="5" cy="12" r="1"/><circle cx="5" cy="18" r="1"/>',
+    cut: '<circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M7.5 16L17 4M16.5 16L7 4"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V4H4v12h4"/>', paste: '<rect x="5" y="5" width="14" height="16" rx="1.5"/><path d="M9 5V3h6v4H9z"/><path d="M12 10v7M9 14l3 3 3-3"/>',
     quote: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
     tpl: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><path d="M16.5 13v7M13 16.5h7"/>'
   };
@@ -6566,7 +6781,7 @@
       '<span class="grp">' + tb('toBuild', 'back', 'Build') + '</span>' +
       '<span class="grp">' + tb('menu-file', 'file', 'File') + tb('menu-image', 'image', 'Image') + '</span>' +
       '<span class="grp">' + tb('eDraw', 'draw', 'Draw') + tb('eRect', 'rect', 'Rectangle') + tb('eMeasure', 'measure', 'Measure') + tb('menu-stairs', 'stairs', 'Stairs') + tb('eNote', 'note', 'Note') + '</span>' +
-      '<span class="grp">' + tb('eSelect', 'select', 'Select') + tb('eSelAll', 'selall', 'All rooms') + '</span>' +
+      '<span class="grp">' + tb('eSelect', 'select', 'Select') + tb('eSelAll', 'selall', 'All rooms') + tb('eCut', 'cut', 'Cut') + tb('eCopy', 'copy', 'Copy') + tb('ePaste', 'paste', 'Paste') + '</span>' +
       '<span class="grp">' + tb('menu-levels', 'level', 'Level') + tb('menu-view', 'rooms', 'Rooms') + '</span>' +
       '<span class="grp">' + tb('menu-job', 'job', 'Whole job') + tb('menu-quote', 'quote', 'Quote') + tb('menu-templates', 'tpl', 'Templates') + '</span>' +
       '<span class="sum" id="eSum"></span>');
@@ -6586,7 +6801,9 @@
       '<button id="ulX">&times;</button>');
     stage.appendChild(chip);
     stage.appendChild(mk('div', { id: 'levelQuick', 'aria-label': 'Switch level' }));
-    var zb = mk('div', { id: 'zoomBox' }); ['zoomOut', 'zoomIn', 'zoomFit'].forEach(function (id) { zb.appendChild(el(id)); }); stage.appendChild(zb);
+    stage.appendChild(mk('div', { id: 'sbH', 'class': 'sbar hidden', 'aria-hidden': 'true' }, '<i></i>')); stage.appendChild(mk('div', { id: 'sbV', 'class': 'sbar hidden', 'aria-hidden': 'true' }, '<i></i>'));
+    stage.appendChild(mk('div', { id: 'cropBar', 'class': 'hidden' }, '<span id="cropText"></span><input id="cropName" type="text" autocomplete="off" maxlength="80" aria-label="Name of the new level"><button id="cropSave" class="primary">Save to new level</button><button id="cropX" title="Stop cropping (Esc)">Done</button>'));
+    var zb = mk('div', { id: 'zoomBox' }); ['handBtn', 'zoomOut', 'zoomIn', 'zoomFit'].forEach(function (id) { zb.appendChild(el(id)); }); stage.appendChild(zb);
     MENUS.forEach(function (m) {
       var p = mk('div', { 'class': 'menuPanel hidden', id: 'panel-' + m.k });
       p.appendChild(mk('div', { 'class': 'panelHead' }, '<span>' + m.t + '</span><button data-close="1">Close</button>'));
@@ -6661,7 +6878,7 @@
     ['crL', 'crW'].forEach(function (id) { el(id).addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (id === 'crL' && !el('crW').value) el('crW').focus(); else typedRect(); } }); });
     el('eRect').addEventListener('click', function () { showMenu(null); noteMode = false; setRectMode(!rectMode); renderShell(); });
     el('eSelect').addEventListener('click', function () {  // on/off: drag a box or tap rooms to select several
-      showMenu(null); selMode = !selMode;
+      showMenu(null); selMode = !selMode; if (cropMode) setCropOff(); if (selMode) setHand(false);
       if (selMode) { noteMode = false; transMode = false; ventMode = false; openMode = null; dotsMode = false; cutMode = false; if (rectMode) setRectMode(false); setBgMode(null); }
       el('plan').style.cursor = selMode ? 'crosshair' : 'default';
       bgNote = selMode ? { text: 'Drag a box around rooms, or tap rooms to add or remove them. Click Select again to stop.' } : null; renderUnderlay(); render(); renderShell();
@@ -6673,11 +6890,21 @@
       bgNote = { text: ids.length + ' rooms selected. Drag any of them to move them all.' }; renderUnderlay(); render(); renderShell();
     });
     el('eNote').addEventListener('click', function () {   // on/off: click the floor to drop a note
-      showMenu(null); noteMode = !noteMode; if (noteMode) selMode = false;
+      showMenu(null); noteMode = !noteMode; if (noteMode) selMode = false; if (cropMode) setCropOff(); if (noteMode) setHand(false);
       if (noteMode) { selMode = false; openMode = null; ventMode = false; transMode = false; dotsMode = false; cutMode = false; if (rectMode) setRectMode(false); setBgMode(null); }
       el('plan').style.cursor = noteMode ? 'crosshair' : 'default';
       bgNote = noteMode ? { text: 'Click the floor where the note goes (a squeak, a repair, anything to remember). Click Note again to stop.' } : null; renderUnderlay(); render(); renderShell();
     });
+    function clipBtn(cut) { return function () { showMenu(null); if (clipRooms(cut) && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText('Floor plan rooms').catch(function () { /* the rooms are kept here anyway */ }); }; }
+    el('eCut').addEventListener('click', clipBtn(true)); el('eCopy').addEventListener('click', clipBtn(false));
+    el('ePaste').addEventListener('click', function () { showMenu(null); pasteRooms(); });
+    el('handBtn').addEventListener('click', function () { setHand(!handMode); });
+    el('cropBtn').addEventListener('click', function () { showMenu(null); if (curBg()) { curBg().show = true; setCrop(true); } });
+    el('cropSave').addEventListener('click', saveCrop); el('cropX').addEventListener('click', function () { setCrop(false); });
+    el('cropName').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); saveCrop(); } });
+    wireBar(false); wireBar(true);
+    el('levelUp').addEventListener('click', function () { moveLevel(curLevel, levels.indexOf(curLevel) - 1); });
+    el('levelDown').addEventListener('click', function () { moveLevel(curLevel, levels.indexOf(curLevel) + 1); });
     el('bConnect').addEventListener('click', connect);
     el('bReset').addEventListener('click', resetLaser);
     el('eDraw').addEventListener('click', toolBtn('trace', function () { el('traceMode').click(); }));
@@ -6851,6 +7078,7 @@
     MENUS.forEach(function (m) { el('panel-' + m.k).classList.toggle('hidden', m.k !== k); el('menu-' + m.k).classList.toggle('on', m.k === k); });
   }
   function setMode(m) {
+    if (cropMode) setCropOff();
     appMode = m; el('app').className = 'mode-' + m; showMenu(null); if (bgMode) setBgMode(null); openMode = null;
     if (m === 'build') { if (rectMode) setRectMode(false); noteMode = false; selMode = false; ventMode = false; transMode = false; }   // Build is for laser measuring only
     render(); setTimeout(draw, 0);
@@ -6891,6 +7119,7 @@
     el('bConnect').classList.toggle('hidden', connected || el('connect').disabled);
     el('bReset').classList.toggle('hidden', !device);
     el('eDraw').classList.toggle('on', bgMode === 'trace'); el('eMeasure').classList.toggle('on', bgMode === 'measure');
+    el('eCut').disabled = el('eCopy').disabled = !selIds().some(function (id) { var q = byId(id); return q && q.closed; }); el('ePaste').disabled = !clip; renderHand();
     el('eRect').classList.toggle('on', rectMode); el('eNote').classList.toggle('on', noteMode); el('eSelect').classList.toggle('on', selMode);
     el('menu-image').classList.toggle('on', openMenu === 'image' || bgMode === 'auto');
     el('menu-levels').querySelector('span').textContent = curLevel.name || 'Level';
@@ -6989,7 +7218,14 @@
   el('plan').addEventListener('drop', function (e) { e.preventDefault(); var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (f) importFile(f); });
   document.addEventListener('paste', function (e) {
     var fl = e.clipboardData && e.clipboardData.files;
-    if (fl && fl.length && /^image\//.test(fl[0].type)) { e.preventDefault(); importFile(fl[0]); }
+    if (fl && fl.length && /^image\//.test(fl[0].type)) { e.preventDefault(); importFile(fl[0]); return; }
+    if (clip && !typing(e) && appMode === 'edit') { e.preventDefault(); pasteRooms(); }
+  });
+  ['copy', 'cut'].forEach(function (k) {                 // Ctrl+C / Ctrl+X on the plan take the selected rooms
+    document.addEventListener(k, function (e) {
+      if (typing(e) || appMode !== 'edit' || String(window.getSelection() || '') || !selIds().length) return;
+      if (clipRooms(k === 'cut')) { e.preventDefault(); if (e.clipboardData) e.clipboardData.setData('text/plain', 'Floor plan rooms'); }
+    });
   });
   el('plan').addEventListener('wheel', function (e) {
     if (!(e.ctrlKey || e.metaKey || true || bgMode)) return;     // plain scrolling zooms in full screen or while Measure / Draw / Set scale is on
@@ -7261,12 +7497,15 @@
     else el('copyMsg').textContent = 'Copy not available here';
   });
   function typing(e) { var t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable); }
-  document.addEventListener('keyup', function (e) { if (e.code === 'Space' && spaceDown) { spaceDown = false; if (!panning) el('plan').style.cursor = 'default'; } });
+  document.addEventListener('keyup', function (e) { if (e.code === 'Space' && spaceDown) { spaceDown = false; if (!panning) el('plan').style.cursor = handMode ? 'grab' : cropMode || rectMode || bgMode || selMode ? 'crosshair' : 'default'; } });
   document.addEventListener('keydown', function (e) {
     if (e.code === 'Space' && !typing(e) && appMode === 'edit') { if (!spaceDown) { spaceDown = true; el('plan').style.cursor = 'grab'; } e.preventDefault(); return; }
     if (e.key === 'Escape' && pdfOpen()) { if (pdfStep === 2 && s2 && s2.mode) { s2.mode = null; s2.pts = []; s2Refresh(); } else closePdfModal(); return; }
     if (e.key === 'Escape' && bgMode === 'auto' && (bgPts.length || autoTool !== 'rooms')) { bgPts = []; bgHover = null; autoTool = 'rooms'; render(); return; }
+    if (e.key === 'Escape' && handMode) { setHand(false); return; }
+    if (e.key === 'Escape' && cropMode) { setCrop(false); return; }
     if (e.key === 'Escape' && bgMode) { setBgMode(null); render(); return; }
+    if (e.key === 'Escape' && clip && clip.cut) { clip = null; bgNote = { text: 'Cut cancelled. The rooms are where they were.' }; renderUnderlay(); renderShell(); return; }
     if (e.key === 'Escape' && (openMode || transMode || ventMode || noteMode || selMode)) { openMode = null; transMode = false; ventMode = false; noteMode = false; selMode = false; el('plan').style.cursor = 'default'; bgNote = null; renderUnderlay(); render(); renderShell(); return; }
     if (e.key === 'Escape' && bgNote) { bgNote = null; renderUnderlay(); }
     else if (e.key === 'Escape' && rectMode) { setRectMode(false); renderShell(); }
@@ -7310,7 +7549,7 @@
   cv.addEventListener('pointerdown', function (e) {
     if (e.button === 2) return;                          // right-click is only for removing a dot (see contextmenu)
     ptrs[e.pointerId] = evPos(e);
-    if (ptrCount() === 2) { drag = null; edit = null; bgDown = null; panning = null; snapTarget = null; guides = []; pinch = pinchGeom(); return; }
+    if (ptrCount() === 2) { drag = null; edit = null; bgDown = null; panning = null; snapTarget = null; guides = []; if (cropDrag) { cropDrag = false; cropBox = null; renderCrop(); } pinch = pinchGeom(); return; }
     if (ptrCount() > 2 || pinch) return;
     onDown(e);
   });
