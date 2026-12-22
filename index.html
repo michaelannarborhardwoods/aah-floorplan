@@ -6356,7 +6356,7 @@
         var desc = l.description || '';
         if (l.allowance) desc = (desc ? desc + '. ' : '') + (l.hours_low === l.hours_high ? l.hours_low + ' estimated hours, included in this estimate' : l.hours_low + ' to ' + l.hours_high + ' estimated hours; ' + (+l.quantity) + ' hours included in this estimate') + '. Actual hours may vary';
         if (l.waste_pct !== undefined && !l.box_rounding) desc = (desc ? desc + '. ' : '') + (+l.net_sqft).toFixed(1) + ' sq ft net + ' + l.waste_pct + ' pct waste';
-        M.items.push({ room: g.room || 'Room', level: g.level || '', sku: l.sku + (l.part ? ' (' + l.part + ')' : ''), description: desc, quantity: qty, unit: l.unit || '', price: r2(l.price), amount: amt, type: l.allowance ? 'allowance' : (l.cat || ''), step: l.step || '' });
+        M.items.push({ room: g.room || 'Room', level: g.level || '', sku: l.sku + (l.part ? ' (' + l.part + ')' : ''), description: desc, quantity: qty, unit: l.unit || '', price: r2(l.price), amount: amt, type: l.allowance ? 'allowance' : (l.cat || ''), step: l.step || '', coats: l.coats || undefined });
         M.rows.push({ t: 'item', item: l.sku + (l.part ? ' (' + l.part + ')' : ''), desc: desc, qty: l.unit === 'EA' || l.unit === 'HR' ? String(+qty.toFixed(2)) : qty.toFixed(2), unit: l.unit || '', price: money(r2(l.price)), amount: money(amt), color: gc });
       });
       if (!isFl && noteOf[g.key] && !noteDone[g.key]) { noteDone[g.key] = 1; M.rows.push({ t: 'note', lines: noteOf[g.key], color: gc }); }
