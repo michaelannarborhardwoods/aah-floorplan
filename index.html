@@ -4702,7 +4702,7 @@
   function allRoomsOf(lv) { return (lv.rooms || []).filter(function (r) { return r.closed && r.walls.length >= 2; }); }
   // room options: each room can hold up to 3 flooring options. The estimate prices the default one; every other option is priced as a whole
   // job (box rounding and minimums included) so the client sees the true difference.
-  var OPT_OVR = null, hubSend = null;
+  var OPT_OVR = null, hubSend = null, newProdCb = null;
   function eachOptRoom(fn) { levels.forEach(function (lv) { allRoomsOf(lv).forEach(function (r) { if (r.opts && r.opts.length > 1) fn(r, lv); }); }); }
   function pricingOf(l) {                                // the parts of a line the Hub needs to price it again (full labor, sanding sq ft, exact flooring sq ft)
     return { base: l.sku, fullPrice: Math.round((+l.full_price || 0) * 100) / 100, fullLabor: Math.round((+l.full_labor || 0) * 100) / 100, sand: l.sand || undefined, floor: l.floor_sku, floorQty: l.floor_qty, auto: l.auto, cat: l.cat || '' };
@@ -6222,7 +6222,7 @@
         p.sheet = 'Wood'; p.species = sp.value.trim(); p.width = w; p.finish = fin.value; p.construction = con.value; p.box = bxt.value; p.upb = u; p.materialGroup = p.materialGroup || 'Flooring';
       }
       var list = newProds(); list.push(p); try { localStorage.setItem('aahNewProducts', JSON.stringify(list)); } catch (e) { /* kept for this session only */ }
-      CAT.push(p); CATMAP[p.sku] = p; catSave(); bx.remove(); renderCatInfo(''); done(p);
+      CAT.push(p); CATMAP[p.sku] = p; catSave(); bx.remove(); renderCatInfo(''); if (newProdCb) { try { newProdCb(JSON.parse(JSON.stringify(p))); } catch (e) { /* the Hub picks it up next time a plan opens */ } } done(p);
     });
     no.addEventListener('click', function () { bx.remove(); });
     after.parentNode.insertBefore(bx, after); setTimeout(function () { name.focus(); }, 0);
@@ -7659,6 +7659,8 @@
     onChange: function (fn) { if (typeof fn === 'function') changeCbs.push(fn); },
     // The Hub's Floor Plans module: products from the Hub, Send to Hub straight into the Hub, job details filled in.
     loadCatalog: function (list, info) { if (Array.isArray(list) && list.length) { catLoad(list, info || { name: 'Hardwood Hub', hub: true }); prodSig = ''; renderCatInfo(''); render(); } },
+    onNewProduct: function (fn) { newProdCb = typeof fn === 'function' ? fn : null; },   // called with each product made in the tool, to save it in the Hub's Products
+    newProducts: newProds,                               // the ones still kept only in this browser
     onSendToHub: function (fn) { hubSend = typeof fn === 'function' ? fn : null; },
     fillEstimateInfo: function (o) { Object.keys(EST_FIELDS).forEach(function (k) { var e = el(EST_FIELDS[k]); if (e && !String(e.value || '').trim() && o && o[k]) e.value = String(o[k]).slice(0, 300); }); }
   };
