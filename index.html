@@ -358,6 +358,9 @@
   .jobList { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
   .jobRow { background: color-mix(in srgb, var(--rc) 14%, transparent); border-left: 3px solid var(--rc); border-radius: 6px; padding: 4px 6px; }
   .jobRow .pName { font-size: 13px; font-weight: 600; }
+  .fsBox { border: 1px solid var(--line, #cfd6cf); border-radius: 8px; padding: 10px; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+  .fsHead { font-weight: 700; } .fsRow { display: flex; align-items: center; gap: 8px; min-height: 36px; } .fsRow .fsName { flex: 1; min-width: 0; } .fsRow input[type=checkbox] { width: 20px; height: 20px; flex: none; } .fsRow input[type=text] { width: 52px; } .fsRow .pAmt2 { white-space: nowrap; }
+  .fsBtns { display: flex; flex-wrap: wrap; gap: 8px; } .fsBtns button { flex: 1; } .fsBtns button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   .jobCtl { display: flex; align-items: center; gap: 6px; } .jobCtl .pAmt2 { margin-left: auto; }
   .jobResults { display: flex; flex-direction: column; gap: 3px; max-height: 300px; overflow: auto; }
   #inspector .sh { font-weight: 700; font-size: 14px; }
@@ -917,6 +920,7 @@
     var i = levels.indexOf(lv); levels.splice(i, 1);
     loadLevel(levels[Math.max(0, i - 1)]); render();
   }
+  var shoePick = { ask: true, hard: '' };                // shoe moulding choices the client gets when old shoe comes off: ask or not, and a hardwood shoe to offer besides
   var jobItems = [];                                     // whole-job items that belong to no room: delivery, dumpster, dump runs (count items)
   function workTotals() {                                // labor lines added up by work type and unit; hourly allowances count the hours included
     if (!CAT.length) return [];
@@ -931,7 +935,7 @@
     return out.sort(function (a, b) { var ia = STAGE_DEFS.findIndex(function (d) { return d[1] === a.work_type; }), ib = STAGE_DEFS.findIndex(function (d) { return d[1] === b.work_type; }); return ia - ib || (a.unit < b.unit ? -1 : 1); });
   }
   function startFresh() {
-    jobItems = []; jobMinOff = false; clip = null;
+    jobItems = []; jobMinOff = false; shoePick = { ask: true, hard: '' }; clip = null;
     if (el('levelQuick')) el('levelQuick').removeAttribute('data-sig');
     idCounter = 1; levelCounter = 1; stairCounter = 1; levels = []; curLevel = null; rooms = [];
     var lv = newLevel('Main floor'); levels.push(lv); loadLevel(lv);
@@ -3380,7 +3384,7 @@
         };
       }),
       estimate: estInfo(),                                // customer and estimate details, kept with the plan
-      job_items: jobItems.map(function (j) { var o = { sku: j.sku, qty: j.qty }; if (j.snap && !CAT.some(function (p) { return p.sku === j.sku; })) o.snap = j.snap; return o; }), minimum_off: jobMinOff || undefined,
+      job_items: jobItems.map(function (j) { var o = { sku: j.sku, qty: j.qty }; if (j.snap && !CAT.some(function (p) { return p.sku === j.sku; })) o.snap = j.snap; return o; }), minimum_off: jobMinOff || undefined, shoe_choice: shoePick.ask && !shoePick.hard ? undefined : { ask: shoePick.ask, hard: shoePick.hard },
       work_totals: workTotals(),                          // labor only, by work type and unit: how big the job is at a glance (Hub project page)
       report: planData()
     };
@@ -3484,6 +3488,7 @@
     clip = null;
     setEstInfo(obj.estimate);
     jobMinOff = obj.minimum_off === true;
+    shoePick = { ask: !(obj.shoe_choice && obj.shoe_choice.ask === false), hard: obj.shoe_choice && typeof obj.shoe_choice.hard === 'string' ? obj.shoe_choice.hard.slice(0, 200) : '' };
     jobItems = (Array.isArray(obj.job_items) ? obj.job_items : []).filter(function (j) { return j && typeof j.sku === 'string' && fin(j.qty); }).slice(0, 200).map(function (j) { var o = { sku: j.sku.slice(0, 200), qty: Math.max(0, j.qty) };
       if (j.snap && typeof j.snap === 'object' && j.snap.sku === o.sku && typeof j.snap.unit === 'string' && fin(j.snap.sell)) { o.snap = snapOf(j.snap); if (!CATMAP[o.sku]) CATMAP[o.sku] = o.snap; }   // a repair pack for the whole job carries its own price
       return o; });
@@ -4567,11 +4572,12 @@
   try { var cs0 = localStorage.getItem('aahCatalog'); if (cs0) { var cj0 = JSON.parse(cs0); catLoad(cj0.items || [], cj0.info); } } catch (e) { /* no saved catalog */ }
   function catSave() { try { localStorage.setItem('aahCatalog', JSON.stringify({ items: CAT.filter(function (p) { return !p.madeHere; }), info: CATINFO })); return true; } catch (e) { return false; } }   // products made here are kept on their own
   function prodOf(ln) { return CATMAP[ln.sku] || ln.snap || null; }   // the line keeps a copy, so a plan opens with its prices even without the catalog
-  function snapOf(p) { var s = {}; ['sku', 'sheet', 'path', 'unit', 'sell', 'cost', 'upb', 'box', 'width', 'thick', 'container', 'galPerPail', 'tubesPerTub', 'tubesPer100In', 'minLen', 'maxLen', 'species', 'construction', 'finish', 'category', 'hourly', 'pending', 'note', 'pendingName', 'laborPart', 'desc', 'perCoat', 'bareFirstCoat', 'firstCoatSell', 'firstCoatCost', 'firstCoatLabor', 'addCoatSell', 'addCoatCost', 'stage', 'workType', 'materialGroup', 'repairOf', 'repairSf', 'added'].forEach(function (k) { if (p[k] !== undefined) s[k] = p[k]; }); return s; }
+  function snapOf(p) { var s = {}; ['sku', 'sheet', 'path', 'unit', 'sell', 'cost', 'upb', 'box', 'width', 'thick', 'container', 'galPerPail', 'tubesPerTub', 'tubesPer100In', 'minLen', 'maxLen', 'species', 'construction', 'finish', 'category', 'hourly', 'pending', 'note', 'pendingName', 'laborPart', 'desc', 'grade', 'wearLayer', 'manufacturer', 'collection', 'color', 'sheen', 'texture', 'edge', 'freight', 'freightNeeded', 'perCoat', 'bareFirstCoat', 'firstCoatSell', 'firstCoatCost', 'firstCoatLabor', 'addCoatSell', 'addCoatCost', 'stage', 'workType', 'materialGroup', 'repairOf', 'repairSf', 'added'].forEach(function (k) { if (p[k] !== undefined) s[k] = p[k]; }); return s; }
   function isFlooring(p) { return !!p && p.sheet === 'Wood' && p.unit === 'SF'; }
   // Top Step vents: the catalog text is written for the office, so a client gets a plain description instead.
   // The estimate and the Hub get "Top Step vent, size, pattern, finish"; pattern and finish are picked on the product line.
   var VENT_PATTERNS = ['Bar', 'Box', 'Curved', 'Herringbone', 'Honeycomb', 'Lattice', 'Laurel', 'Straight'];
+  var PREFIN_COLORS = 'Amaretto, Angora, Auburn, Brocade, Calico, Canvas, Cashmere, Chamomille, Chardonnay, Cinnamon, Cobblestone, Corduroy, Cotton, Crepe, Dolomite, Dorset, Dosuti, Earth, Farro, Gunstock, Harlequin, Honey, Jasper, Jay Peak, Jute, Kersey, Latte, Leather, Linen, Madras, Medici, Medon, Modal, Muslin, Natural, Opale, Organza, Orzo, Paisley, Palazzo, Pashmina, Poplin, Quinoa, Rayon, Rosewood, Sable, Safari, Silk, Sonora, Suede, Taffeta, Toffee, Travertine, Treebark, Velour, Walnut'.split(', ');
   var VENT_FINISHES = ['Cast Iron Black', 'Gloss Black', 'Gloss Silver', 'Gloss White', 'Matte Black', 'Matte Bronze', 'Textured White', 'Vintage Gold', 'Primer (Paint Grade)'];
   function topStepVent(p) {                              // null, or { kind, size, wood }: wood = DIY and Hybrid, made from the client's own flooring
     var m = /^Top Step (.*?)\s*vent (\d+x\d+)$/i.exec((p && p.sku) || '');
@@ -4692,6 +4698,8 @@
     if (!floors.length && (st.install || []).some(function (p) { return /^install (un|pre)finished/i.test(p.sku); })) w.push({ t: 'Install labor but no flooring: add the flooring, or note that the customer supplies it.' });
     if ((st.install || []).some(function (p) { return /glue down|full glue|glue assist|glue t&g/i.test(p.sku); }) && !ls.some(function (x) { return x.p && (/adhesives/i.test(x.p.path || '') || x.p.sku === 'Hardwood flooring glue' || stageOf(x.p) === 'adhesive'); }) && !w.some(function (x) { return /Add the glue itself/.test(x.t); }))
       w.push({ t: 'Glue install with no glue: add the adhesive.' });
+    if (has(/^Shoe moulding removal$/i) && has(/^(primed shoe inst|unfinished hardwood (shoe|quarter round) moulding inst)/i)) w.push({ t: 'New shoe is going in, so the old shoe gets thrown away. "Shoe moulding removal" is for shoe that goes back on: swap it for "Shoe moulding removal dispose".' });
+    if (has(/^Shoe moulding removal dispose$/i) && has(/^existing shoe inst/i)) w.push({ t: 'The old shoe goes back on, but its removal is the throw-away one: swap it for "Shoe moulding removal".' });
     var gw = glueLine(r) ? glueFor(r) : null;          // full glue-down: the trowel check goes to the office
     if (gw && gw.notes) gw.notes.filter(function (n) { return /check with Bona|use the /.test(n); }).forEach(function (n) { w.push({ t: 'Full glue-down: ' + n + '.' }); });
     if (floors.length && (r.layout.type === 'herringbone' || r.layout.type === 'chevron') && !has(/herringbone\/ chevron pattern add on/i)) w.push({ t: 'Pattern install: add the pattern labor add-on.', fix: 'Herringbone/ chevron pattern add on' });
@@ -4705,7 +4713,41 @@
   var OPT_OVR = null, hubSend = null, newProdCb = null;
   function eachOptRoom(fn) { levels.forEach(function (lv) { allRoomsOf(lv).forEach(function (r) { if (r.opts && r.opts.length > 1) fn(r, lv); }); }); }
   function pricingOf(l) {                                // the parts of a line the Hub needs to price it again (full labor, sanding sq ft, exact flooring sq ft)
-    return { base: l.sku, fullPrice: Math.round((+l.full_price || 0) * 100) / 100, fullLabor: Math.round((+l.full_labor || 0) * 100) / 100, sand: l.sand || undefined, floor: l.floor_sku, floorQty: l.floor_qty, auto: l.auto, cat: l.cat || '' };
+    return { base: l.sku, fullPrice: Math.round((+l.full_price || 0) * 100) / 100, fullLabor: Math.round((+l.full_labor || 0) * 100) / 100, sand: l.sand || undefined, floor: l.floor_sku, floorQty: l.floor_qty, auto: l.auto, cat: l.cat || '', shoe: shoeRole(CATMAP[l.sku]) || undefined };
+  }
+  // ---------- shoe moulding: replace it or reuse it (Michael, Dec 2026) ----------
+  // When old shoe comes off, the client picks on their estimate page: new shoe or their own put back. Each choice is a set of three lines.
+  var SHOE_SETS = {
+    primed: { name: 'New primed shoe', out: 'Shoe moulding removal dispose', mat: 'Primed pine shoe moulding per ln. ft.', put: 'Primed shoe installation' },
+    hard: { name: 'New hardwood shoe', out: 'Shoe moulding removal dispose', put: 'Unfinished hardwood shoe moulding installation per ln.ft.' },
+    reuse: { name: 'Reuse my existing shoe', out: 'Shoe moulding removal', put: 'Existing shoe install paint grade per linear foot' } };
+  function shoeRole(p) {                                 // out = old shoe off, mat = the moulding, put = its install
+    if (!p || p.unit !== 'LF' || !/shoe|quarter round/i.test(p.sku)) return '';
+    return /removal/i.test(p.sku) ? 'out' : /instal/i.test(p.sku) ? 'put' : 'mat';
+  }
+  function shoeKind(sku) { return /^existing shoe/i.test(sku) ? 'reuse' : /^primed shoe inst/i.test(sku) ? 'primed' : /^unfinished hardwood (shoe|quarter)/i.test(sku) ? 'hard' : ''; }
+  function shoeWood(sku) { var m = /unfinished ((red|white) oak|maple|hickory|cherry|pine)/i.exec(sku || ''); return m ? m[1].toLowerCase() : ''; }
+  function shoeInfo(lines) {                             // what the estimate has: { kind, mat } when old shoe comes off somewhere, null when there is nothing to choose
+    var by = {}, kinds = {}, mat = '', any = false;
+    lines.forEach(function (l) { if (l.room === 'Whole job' && !l.level) return; var p = CATMAP[l.sku], k = shoeRole(p); if (!k) return; var id = l.level + '|' + l.room; (by[id] = by[id] || {})[k] = p.sku; });
+    Object.keys(by).forEach(function (id) { var b = by[id]; if (!b.out || !b.put) return; any = true; kinds[shoeKind(b.put) || 'x'] = 1; if (b.mat) mat = mat || b.mat; });
+    var ks = Object.keys(kinds);
+    return any ? { kind: ks.length === 1 && ks[0] !== 'x' ? ks[0] : '', mat: mat } : null;
+  }
+  function shoeChoices(lines) {
+    var S = shoePick.ask ? shoeInfo(lines) : null; if (!S || !S.kind) return undefined;
+    function part(role, sku) { var p = CATMAP[sku]; return p ? { role: role, sku: p.sku, description: clientDesc(p, { sku: p.sku }) || '', unit: p.unit, price: p.sell, labor: p.category === 'labor' ? p.sell : 0, type: p.category || 'material', step: groupName(groupKey({ sku: p.sku, part: 'room' })) } : null; }
+    function choice(k, mat) {
+      var d = SHOE_SETS[k], parts = [part('out', d.out)]; if (k !== 'reuse') parts.push(part('mat', mat || d.mat)); parts.push(part('put', d.put));
+      return parts.indexOf(null) >= 0 ? null : { key: k, name: d.name + (k === 'hard' && shoeWood(mat) ? ', ' + shoeWood(mat) : ''), lines: parts };
+    }
+    var list = [], hard = S.kind === 'hard' ? S.mat : shoePick.hard;
+    if (S.kind === 'hard') list.push({ key: 'hard', name: SHOE_SETS.hard.name + (shoeWood(S.mat) ? ', ' + shoeWood(S.mat) : ''), lines: [] });
+    list.push(S.kind === 'primed' ? { key: 'primed', name: SHOE_SETS.primed.name, lines: [] } : choice('primed'));
+    if (S.kind !== 'hard' && hard) list.push(choice('hard', hard));
+    list.push(S.kind === 'reuse' ? { key: 'reuse', name: SHOE_SETS.reuse.name, lines: [] } : choice('reuse'));
+    list = list.filter(Boolean);
+    return list.length > 1 ? { def: S.kind, choices: list } : undefined;   // the estimate's own choice carries no lines: it is what the lines already say
   }
   function hubPricing(Q, DS, plans) {                     // the job-wide rules behind the total: whole boxes, freight, samples, the minimum, discounts
     var floors = {}; (Q.allFloors || [Q.floors]).forEach(function (F) { Object.keys(F).forEach(function (k) {
@@ -4717,7 +4759,7 @@
     return { v: 1, floors: Object.keys(floors).map(function (k) { return floors[k]; }),
       samples: sp && !byHand ? { sku: sp.pendingName || sp.sku, description: clientDesc(sp, { sku: sp.sku }) || '', unit: sp.unit, price: sp.sell, type: sp.category || 'labor', labor: sp.category === 'labor' ? sp.sell : 0, when: STAIN_SKUS } : undefined,
       minimum: mp ? { sku: mp.sku, unit: mp.unit || 'EA', amount: mp.sell, off: jobMinOff } : undefined,
-      discount: { labor: DS.labPct ? { pct: DS.labPct } : DS.labAsk ? { amt: DS.labAsk } : undefined, material: DS.matPct ? { pct: DS.matPct } : DS.matAsk ? { amt: DS.matAsk } : undefined, why: DS.why || '' }, planPages: plans || 0 };
+      discount: { labor: DS.labPct ? { pct: DS.labPct } : DS.labAsk ? { amt: DS.labAsk } : undefined, material: DS.matPct ? { pct: DS.matPct } : DS.matAsk ? { amt: DS.matAsk } : undefined, why: DS.why || '' }, shoe: shoeChoices(Q.lines), planPages: plans || 0 };
   }
   function quoteOf() {
     saveLevelState();
@@ -5546,7 +5588,7 @@
       var am = mk('span', { 'class': 'pAmt2' }); am.textContent = money(a.qty * a.p.sell); line.appendChild(nm); line.appendChild(q); line.appendChild(am); row.appendChild(line);
       row.appendChild(mk('div', { 'class': 'caption' })).textContent = 'Added automatically: ' + a.why + '.'; blk.appendChild(row); tot += a.qty * a.p.sell;
     });
-    if (!jobItems.length && !AF.length) blk.appendChild(mk('div', { 'class': 'caption' }, 'Nothing yet. Delivery, dumpsters and fees go here: Whole job on the top bar.'));
+    if (!jobItems.length && !AF.length) blk.appendChild(mk('div', { 'class': 'caption' }, 'Nothing yet. Full service, delivery, dumpsters and fees go here: Whole job on the top bar.'));
     hd.querySelector('.rTot').textContent = money(tot);
     return blk;
   }
@@ -5620,7 +5662,7 @@
       bar.appendChild(b);
     });
     if (n < 3) {
-      var add = mk('button', { 'class': 'optChip add', type: 'button' }); add.textContent = '+ Option';
+      var add = mk('button', { 'class': 'optChip add', type: 'button' }); add.textContent = n > 1 ? '+ Another floor to swap to' : '+ Floor the client can swap to';
       add.title = 'Copy everything in this room as a new option, then swap the flooring and anything else that differs';
       add.addEventListener('click', function () {
         start(); var copy = JSON.parse(JSON.stringify(r.products));
@@ -6190,16 +6232,26 @@
     var flBox = mk('div', { style: 'display:flex;flex-direction:column;gap:6px' }); bx.appendChild(flBox);
     var keep = bx; bx = flBox;
     var sp = mk('input', { type: 'text', placeholder: 'e.g. White oak' }); fld('Species', sp); var wd = num('inches, e.g. 3.25'); fld('Width', wd);
-    var fin = sel([['Unfinished', 'Unfinished'], ['Prefinished', 'Prefinished']]); fld('Finish', fin); var shn = sel([['', 'Not set'], ['Extra matte', 'Extra matte'], ['Matte', 'Matte'], ['Satin', 'Satin'], ['Semi-gloss', 'Semi-gloss'], ['Gloss', 'Gloss']]), shnRow = fld('Sheen', shn); var con = sel([['Solid', 'Solid'], ['Engineered', 'Engineered']]); fld('Construction', con); var thk = mk('input', { type: 'text', inputmode: 'decimal', placeholder: 'inches, e.g. 3/4' }); fld('Thickness', thk);
+    var fin = sel([['Unfinished', 'Unfinished'], ['Prefinished', 'Prefinished']]); fld('Finish', fin); 
+    function sug(id, list, ph) { var x = mk('input', { type: 'text', autocomplete: 'off', placeholder: ph, list: id }), dl = mk('datalist', { id: id }); list.forEach(function (v) { dl.appendChild(mk('option', { value: v })); }); flBox.appendChild(dl); return x; }
+    function pick(list) { return sel([['', 'Not set']].concat(list.map(function (v) { return [v, v]; }))); }
+    // prefinished boards are described the way Appalachian's pages do (Michael, Dec 2026)
+    var mfr = sug('npMfr', ['Appalachian Flooring', 'Somerset', 'Bella Cera'], 'who makes it'), col = sug('npCol', ['Signature', 'Alta Moda', 'Verità', 'Green Mountain', 'Era Design'], 'e.g. Alta Moda'), clr = sug('npClr', PREFIN_COLORS, 'e.g. Taffeta');
+    var shn = pick(['Flat', 'Ultra-matte', 'Extra matte', 'Matte', 'Low gloss', 'Satin', 'Semi-gloss', 'Gloss']), tex = pick(['Smooth', 'Brushed', 'Hand-scraped', 'Distressed']), edg = pick(['Micro-bevel', 'Eased edge', 'Square edge']);
+    var preRows = [fld('Manufacturer', mfr), fld('Collection', col), fld('Color', clr), fld('Sheen', shn), fld('Texture', tex), fld('Edge', edg)];
+    var grd = sug('npGrd', ['Prestige', 'Excel', 'Advantage', 'Live Sawn Character', 'Clear', 'Select & Better', 'No. 1 Common', 'No. 2 Common', '1st grade', '2nd grade', 'Character'], 'e.g. Excel'); fld('Grade', grd);
+    var con = sel([['Solid', 'Solid'], ['Engineered', 'Engineered']]); fld('Construction', con); var wear = num('mm, e.g. 4'), wearRow = fld('Wear layer', wear); var thk = mk('input', { type: 'text', inputmode: 'decimal', placeholder: 'inches, e.g. 3/4' }); fld('Thickness', thk);
     var bxt = sel([['bundle', 'bundle'], ['Carton', 'carton'], ['Box', 'box']]); fld('Comes in', bxt); var upb = num('sq ft per bundle/box'); fld('Sq ft each', upb);
+    var frq = sel([['', 'Not answered'], ['yes', 'Yes'], ['no', 'No, we have it or it comes free']]); fld('Freight needed?', frq);
+    var frs = sel([['', 'Pick the charge']].concat(CAT.filter(function (p) { return isFreight(p) && /fr(ei|ie)ght|shipping|delivery/i.test(p.sku); }).map(function (p) { return [p.sku, p.sku + ', ' + money(p.sell) + (p.unit === 'SF' ? '/sq ft' : '')]; }))), frsRow = fld('Which charge', frs);
     bx = keep;
     var msg = mk('div', { 'class': 'caption' }); bx.appendChild(msg);
     var br = mk('div', { 'class': 'row', style: 'gap:6px' }), ok = mk('button', { 'class': 'primary' }), no = mk('button'); ok.textContent = 'Save and add'; no.textContent = 'Cancel'; br.appendChild(ok); br.appendChild(no); bx.appendChild(br);
     function upd() {
       var t = type.value; wtRow.style.display = t === 'labor' || t === 'both' ? '' : 'none'; mgRow.style.display = t === 'material' ? '' : 'none'; lpRow.style.display = t === 'both' ? '' : 'none';
-      var f = isFl(); if (f) unit.value = 'SF'; unit.disabled = f; flBox.style.display = f ? '' : 'none'; shnRow.style.display = fin.value === 'Prefinished' ? '' : 'none';   // factory finish comes with its sheen; flooring is always sold by the sq ft
+      var f = isFl(); if (f) unit.value = 'SF'; unit.disabled = f; flBox.style.display = f ? '' : 'none'; preRows.forEach(function (x) { x.style.display = fin.value === 'Prefinished' ? '' : 'none'; }); frsRow.style.display = frq.value === 'yes' ? '' : 'none'; wearRow.style.display = con.value === 'Engineered' ? '' : 'none';   // a factory finish comes with its collection, color and sheen; flooring is always sold by the sq ft
     }
-    [type, unit, mg, fin].forEach(function (x) { x.addEventListener('change', upd); }); upd();
+    [type, unit, mg, fin, con, frq].forEach(function (x) { x.addEventListener('change', upd); }); upd();
     ok.addEventListener('click', function () {
       var nm = name.value.trim(), sv = parseFloat(sell.value), cv = cost.value.trim() === '' ? 0 : parseFloat(cost.value), t = type.value;
       if (!nm) { msg.textContent = 'Give it a name.'; name.focus(); return; }
@@ -6207,7 +6259,7 @@
       if (!(sv >= 0) || sell.value.trim() === '') { msg.textContent = 'Set the sell price.'; sell.focus(); return; }
       if (!(cv >= 0)) { msg.textContent = 'Our cost must be a number.'; cost.focus(); return; }
       if ((t === 'labor' || t === 'both') && !wt.value) { msg.textContent = 'Pick the work type.'; wt.focus(); return; }
-      var p = { sku: nm, unit: unit.value, category: t, sell: sv, cost: cv, sheet: unit.value === 'EA' ? 'Count' : unit.value === 'LF' ? 'Linear' : 'General', path: 'Added in the floor tool', pending: true, madeHere: true, note: 'made in the floor tool', added: new Date().toISOString().slice(0, 10) };
+      var p = { sku: nm, unit: unit.value, category: t, sell: sv, cost: cv, sheet: unit.value === 'EA' ? 'Count' : unit.value === 'LF' ? 'Linear' : 'General', path: 'Added in the floor tool', pending: true, madeHere: true, note: 'made in the floor tool', added: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) };
       if (unit.value === 'HR') p.hourly = true;
       if (wt.value && (t === 'labor' || t === 'both')) { p.stage = wt.value; p.workType = STAGE_NAME[wt.value]; }
       if (t === 'material' && !isFl()) { if (!mg.value) { msg.textContent = 'Pick the material group.'; mg.focus(); return; } p.materialGroup = (MAT_DEFS.filter(function (d) { return d[0] === mg.value; })[0] || [0, mg.value])[1]; if (MG_STAGE[mg.value]) p.stage = MG_STAGE[mg.value]; }
@@ -6218,7 +6270,13 @@
         if (!sp.value.trim() || !(w > 0) || !(u > 0)) { msg.textContent = 'Flooring needs species, width and sq ft per ' + bxt.value.toLowerCase() + '.'; return; }
         var tk = parseThick(thk.value); if (thk.value.trim() && !tk) { msg.textContent = 'Thickness in inches, like 3/4 or 0.75 (or leave it empty).'; thk.focus(); return; }
         if (tk) p.thick = tk;
-        if (fin.value === 'Prefinished' && shn.value) { p.sheen = shn.value; p.desc = shn.value + ' sheen'; }   // the sheen prints on the estimate line
+        if (frq.value === 'yes' && !frs.value) { msg.textContent = 'Freight is needed: pick which charge to add.'; frs.focus(); return; }
+        if (frq.value) p.freightNeeded = frq.value; if (frq.value === 'yes') p.freight = { sku: frs.value };
+        var wl = con.value === 'Engineered' ? wear.value.trim().replace(/\s*mm$/i, '') : ''; if (wl && !(parseFloat(wl) > 0 && parseFloat(wl) < 20)) { msg.textContent = 'Wear layer in millimeters, like 4 (or leave it empty).'; wear.focus(); return; }
+        if (wl) p.wearLayer = parseFloat(wl);
+        if (grd.value.trim()) p.grade = grd.value.trim();
+        if (fin.value === 'Prefinished') [['manufacturer', mfr], ['collection', col], ['color', clr], ['sheen', shn], ['texture', tex], ['edge', edg]].forEach(function (x) { var v = x[1].value.trim(); if (v) p[x[0]] = v; });
+        p.desc = [p.collection, p.color, p.grade ? p.grade + (/grade|character/i.test(p.grade) ? '' : ' grade') : '', p.sheen ? p.sheen + (/gloss$/i.test(p.sheen) ? '' : ' sheen') : '', p.texture, p.edge, p.wearLayer ? p.wearLayer + ' mm wear layer' : ''].filter(Boolean).join(', ');   // prints on the estimate line
         p.sheet = 'Wood'; p.species = sp.value.trim(); p.width = w; p.finish = fin.value; p.construction = con.value; p.box = bxt.value; p.upb = u; p.materialGroup = p.materialGroup || 'Flooring';
       }
       var list = newProds(); list.push(p); try { localStorage.setItem('aahNewProducts', JSON.stringify(list)); } catch (e) { /* kept for this session only */ }
@@ -6885,7 +6943,7 @@
       '<label class="row" style="gap:6px">Sales tax % on materials <input id="pdfTax" type="number" step="0.01" min="0" value="6" style="width:90px"></label>' +
       '<label class="row" style="gap:6px">Labor discount <input id="pdfDisc" type="text" autocomplete="off" placeholder="$500 or 10%" style="width:120px"> <input id="pdfDiscWhy" type="text" autocomplete="off" placeholder="Reason (optional)" style="flex:1"></label><span class="caption" id="pdfDiscMsg"></span>' +
       '<label class="row" style="gap:6px">Material discount <input id="pdfMatDisc" type="text" autocomplete="off" placeholder="$200 or 5%" style="width:120px"> <span class="caption">lowers the sales tax on the discounted material</span></label><span class="caption" id="pdfMatDiscMsg"></span>' +
-      '<span class="caption">Tax is on material lines only (not labor, labor and materials, or freight). The PDF is laid out like a Measure Square estimate: attach it to the estimate in Hardwood Hub and it reads the lines and totals. Send to Hub saves one file with the lines, options and totals as data plus this PDF: in the Hub, New estimate → Import from floor plan.</span>');
+      '<span class="caption">Tax is on material lines only (not labor, labor and materials, or freight). The PDF is laid out like a Measure Square estimate: attach it to the estimate in Hardwood Hub and it reads the lines and totals. Send to Hub makes the draft estimate and opens it when this plan is open in the Hub; anywhere else it saves a file for the Hub’s New estimate → Import from floor plan.</span>');
     put('quote', [qh, mk('div', { id: 'qAdd' }), qp, mk('div', { id: 'quoteBody' })]);
     el('panel-quote').classList.add('wide');
     put('templates', [mk('div', { id: 'tplBody' })]); el('panel-templates').classList.add('wide');
@@ -7093,9 +7151,73 @@
       ci.appendChild(document.createElement('br')); ci.appendChild(document.createTextNode(np.length + ' made in this tool, not in the catalog file yet.')); ci.appendChild(b);
     }
   }
+  // full service (Michael, Dec 2026): two sets of whole-job items, picked here and turned off by the client on their estimate page
+  var FULL_SERVICE = {
+    crew: { btn: 'Add our crew’s services', rows: [
+      { name: 'Hang plastic over cabinets, furniture or art', skus: [['Hang Plastic on cabinets/over furniture/Art', 1]], qty: 'places' },
+      { name: 'Cover solid floors, entry to work area (up to 50 ft)', skus: [['Apply protective floor covering entry- work area', 1]], qty: 'areas' },
+      { name: 'Cover solid surface stairs', skus: [['Apply protective floor covering solid surface steps', 1]], qty: 'flights' },
+      { name: 'Cover carpeted stairs', skus: [['Apply protective floor covering carpet steps', 1]], qty: 'flights', off: true }] },
+    pros: { btn: 'Add services we coordinate', rows: [
+      { name: 'Plumbing', skus: [['Plumbing allowance, up to 2 fixtures', 1], ['Plumbing coordination fee', 1]] },
+      { name: 'Moving, out and back', skus: [['Movers, move out', 1], ['Movers, move back in', 1], ['Movers tip, per trip', 2], ['Moving coordination fee', 1]] },
+      { name: 'Storage container', skus: [['Portable storage container, 16 ft on site', 1], ['Container coordination fee', 1]] },
+      { name: 'Final clean', skus: [['Final clean', 1], ['Cleaning coordination fee', 1]] },
+      { name: 'Paint touch-up', skus: [['Paint touch-up', 1], ['Painting coordination fee', 1]] }] } };
+  var fsOpen = '';
+  function jobQty(sku) { var j = jobItems.filter(function (x) { return x.sku === sku; })[0]; return j ? +j.qty || 0 : 0; }
+  function setJobQty(sku, n) { var j = jobItems.filter(function (x) { return x.sku === sku; })[0]; if (n > 0) { if (j) j.qty = n; else jobItems.push({ sku: sku, qty: n }); } else if (j) jobItems.splice(jobItems.indexOf(j), 1); }
+  function jobChanged() { renderJob(); prodSig = ''; render(); notifyChange(); }
+  function fullServiceBox(host) {
+    var box = mk('div', { 'class': 'fsBox', id: 'fsBox' }); box.appendChild(mk('div', { 'class': 'fsHead' }, 'Full service'));
+    box.appendChild(mk('div', { 'class': 'caption' }, 'The client can turn each one off on their estimate page.'));
+    var btns = mk('div', { 'class': 'fsBtns' });
+    ['crew', 'pros'].forEach(function (k) { var b = mk('button', { 'data-fs': k, 'aria-expanded': fsOpen === k ? 'true' : 'false' }); b.textContent = FULL_SERVICE[k].btn; b.classList.toggle('on', fsOpen === k); b.addEventListener('click', function () { fsOpen = fsOpen === k ? '' : k; renderJob(); }); btns.appendChild(b); });
+    box.appendChild(btns);
+    if (fsOpen) {
+      var D = FULL_SERVICE[fsOpen], picks = [], started = D.rows.some(function (r) { return r.skus.some(function (x) { return jobQty(x[0]) > 0; }); });
+      var add = mk('button', { 'class': 'primary', 'data-fs-save': '1' });
+      var sum = function () { var t = 0; picks.forEach(function (k) { k.a.textContent = money(k.price()); if (k.c.checked) t += k.price(); }); add.textContent = (started ? 'Update' : 'Add') + ' · ' + money(t); };
+      D.rows.forEach(function (r) {
+        var ok = r.skus.every(function (x) { return CATMAP[x[0]]; }), have = r.skus.some(function (x) { return jobQty(x[0]) > 0; });
+        var row = mk('label', { 'class': 'fsRow' }), c = mk('input', { type: 'checkbox' }), nm = mk('span', { 'class': 'fsName' }), a = mk('span', { 'class': 'pAmt2' }), q = null;
+        nm.textContent = r.name + (ok ? '' : ' (not in the catalog)'); c.disabled = !ok; c.checked = ok && (started ? have : !r.off);
+        row.appendChild(c); row.appendChild(nm);
+        if (r.qty) { q = mk('input', { type: 'text', inputmode: 'numeric', 'aria-label': r.name + ', how many ' + r.qty }); q.value = jobQty(r.skus[0][0]) || 1; row.appendChild(q); q.addEventListener('input', sum); }
+        row.appendChild(a); box.appendChild(row); c.addEventListener('change', sum);
+        var count = function () { return q ? Math.max(0, parseFloat(q.value) || 0) : 1; };
+        // a set already on the job keeps the amounts set there by hand
+        var amount = function (x) { return q ? count() : have && jobQty(x[0]) ? jobQty(x[0]) : x[1]; };
+        if (ok) picks.push({ c: c, a: a, r: r, amount: amount, price: function () { return r.skus.reduce(function (t, x) { return t + amount(x) * CATMAP[x[0]].sell; }, 0); } });
+      });
+      add.addEventListener('click', function () {
+        var set = picks.reduce(function (o, k) { k.r.skus.forEach(function (x) { o.push([x[0], k.c.checked ? k.amount(x) : 0]); }); return o; }, []);
+        set.forEach(function (x) { setJobQty(x[0], x[1]); }); fsOpen = ''; jobChanged();
+      });
+      sum(); box.appendChild(add);
+    }
+    host.appendChild(box);
+  }
+  function shoeBox(host) {
+    var lines = []; try { lines = quoteOf().lines; } catch (e) { lines = []; }
+    var S = shoeInfo(lines); if (!S) return;
+    var box = mk('div', { 'class': 'fsBox', id: 'shoeBox' }); box.appendChild(mk('div', { 'class': 'fsHead' }, 'Shoe moulding'));
+    if (!S.kind) { box.appendChild(mk('div', { 'class': 'caption' }, 'Rooms have different kinds of shoe work, so the client gets no choice between new and existing shoe.')); host.appendChild(box); return; }
+    var row = mk('label', { 'class': 'fsRow' }), c = mk('input', { type: 'checkbox', id: 'shoeAsk' }); c.checked = shoePick.ask;
+    row.appendChild(c); row.appendChild(mk('span', { 'class': 'fsName' }, 'Let the client pick: new shoe or reuse theirs')); box.appendChild(row);
+    c.addEventListener('change', function () { shoePick.ask = c.checked; jobChanged(); });
+    if (shoePick.ask && S.kind !== 'hard') {
+      var r2 = mk('label', { 'class': 'fsRow' }), sel = mk('select', { id: 'shoeHard' }); r2.appendChild(mk('span', { 'class': 'fsName' }, 'Also offer new hardwood shoe'));
+      sel.appendChild(mk('option', { value: '' }, 'No'));
+      CAT.filter(function (p) { return shoeRole(p) === 'mat' && /^unfinished .*shoe/i.test(p.sku) && !/pine/i.test(p.sku); }).forEach(function (p) { var o = mk('option', { value: p.sku }); o.textContent = shoeWood(p.sku).replace(/^./, function (x) { return x.toUpperCase(); }) + ', ' + money(p.sell) + '/ft'; sel.appendChild(o); });
+      sel.value = shoePick.hard; sel.addEventListener('change', function () { shoePick.hard = sel.value; jobChanged(); }); r2.appendChild(sel); box.appendChild(r2);
+    }
+    host.appendChild(box);
+  }
   function renderJob() {                                 // whole-job items: count items for the job that belong to no room
     var host = el('jobBody'); if (!host) return; host.textContent = '';
     host.appendChild(mk('div', { 'class': 'caption' })).textContent = 'For things that belong to the whole job, not a room: delivery, dumpster, dump runs, fees. They print under their own heading after the rooms.';
+    fullServiceBox(host); shoeBox(host);
     var list = mk('div', { id: 'prodList', 'class': 'jobList' }); list.style.setProperty('--rc', '#8a8a84');
     var tot = 0;
     jobItems.forEach(function (j, i) {
