@@ -6646,8 +6646,10 @@
     Q.levels.forEach(function (L) { L.rooms.forEach(function (R) { R.lines.forEach(function (x) {
       var p = x.c.p; if (!p || x.c.hourly) return;
       var gal = p.category === 'both' && p.box === 'Gallon' && +p.upb > 0;   // finish and sealer: gallons from sq ft x coats / coverage
-      if (!isMatLine(p) && !gal) return;
-      var k = p.sku, o = by[k] || (by[k] = { p: p, qty: 0, gal: gal }); if (gal) o.qty += (+x.c.qty || 0) * (x.c.coats || 1) / p.upb; else if (!isFlooring(p)) o.qty += +x.c.qty || 0;
+      var vent = topStepVent(p);                           // Top Step vents carry their install in the price, but they still have to be ordered; each pattern and finish is its own line
+      if (!isMatLine(p) && !gal && !vent) return;
+      var look = vent && !vent.wood ? (x.ln.ventPattern || 'pattern not picked') + ', ' + (x.ln.ventFinish || 'finish not picked') : '';
+      var k = p.sku + (look ? '\u0001' + look : ''), o = by[k] || (by[k] = { p: p, qty: 0, gal: gal, look: look, vent: !!vent }); if (gal) o.qty += (+x.c.qty || 0) * (x.c.coats || 1) / p.upb; else if (!isFlooring(p)) o.qty += +x.c.qty || 0;
       if (list.indexOf(o) < 0) list.push(o);
     }); }); });
     list.forEach(function (o) { var F = Q.floors[o.p.sku]; if (F) { o.qty = F.billed; o.boxes = F.boxes ? F.boxes + (F.extraBox || 0) : null; } });
@@ -6667,7 +6669,7 @@
       tr([g.vendor, '', showCosts ? 'Cost' : ''], 'qLevel');
       g.items.forEach(function (o) {
         var p = o.p, q = (o.gal ? o.qty.toFixed(2) + ' gal (order ' + Math.ceil(o.qty - 1e-9) + ')' : qtyText(o.qty, p.unit)) + (o.boxes ? ' (' + o.boxes + ' boxes of ' + p.upb + ')' : '') + (p.exactOrder ? ' (exact amount)' : '');
-        tr([p.pendingName || p.sku, q, showCosts && p.cost && !o.gal ? money(o.qty * p.cost) : '']);
+        tr([(p.pendingName || p.sku) + (o.look ? ' (' + o.look + ')' : ''), q, showCosts && o.vent ? (p.listPrice ? money(o.qty * p.listPrice * 0.6) : '') : showCosts && p.cost && !o.gal ? money(o.qty * p.cost) : '']);
       });
     });
     wrap.appendChild(t); return wrap;
