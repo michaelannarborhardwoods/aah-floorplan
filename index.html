@@ -4704,19 +4704,34 @@
   // job (box rounding and minimums included) so the client sees the true difference.
   var OPT_OVR = null, hubSend = null;
   function eachOptRoom(fn) { levels.forEach(function (lv) { allRoomsOf(lv).forEach(function (r) { if (r.opts && r.opts.length > 1) fn(r, lv); }); }); }
+  function pricingOf(l) {                                // the parts of a line the Hub needs to price it again (full labor, sanding sq ft, exact flooring sq ft)
+    return { base: l.sku, fullPrice: Math.round((+l.full_price || 0) * 100) / 100, fullLabor: Math.round((+l.full_labor || 0) * 100) / 100, sand: l.sand || undefined, floor: l.floor_sku, floorQty: l.floor_qty, auto: l.auto, cat: l.cat || '' };
+  }
+  function hubPricing(Q, DS, plans) {                     // the job-wide rules behind the total: whole boxes, freight, samples, the minimum, discounts
+    var floors = {}; (Q.allFloors || [Q.floors]).forEach(function (F) { Object.keys(F).forEach(function (k) {
+      if (floors[k]) return; var p = F[k].p, fr = p.freight, fp = fr && fr.sku ? CATMAP[fr.sku] : null;
+      floors[k] = { sku: p.pendingName || p.sku, key: k, unit: p.unit, price: p.sell, box: +p.upb || 0, extraBox: p.upb && p.finish === 'Prefinished' ? 1 : 0, type: p.category || 'material',
+        freight: fp ? { sku: fp.pendingName || fp.sku, description: clientDesc(fp, { sku: fp.sku }) || '', unit: fp.unit, price: fp.sell, type: fp.category || 'freight', labor: fp.category === 'labor' ? fp.sell : 0 } : undefined };
+    }); });
+    var sp = CATMAP[SAMPLE_SKU], mp = CATMAP[MIN_SKU], byHand = jobItems.some(function (j) { return j.sku === SAMPLE_SKU; });
+    return { v: 1, floors: Object.keys(floors).map(function (k) { return floors[k]; }),
+      samples: sp && !byHand ? { sku: sp.pendingName || sp.sku, description: clientDesc(sp, { sku: sp.sku }) || '', unit: sp.unit, price: sp.sell, type: sp.category || 'labor', labor: sp.category === 'labor' ? sp.sell : 0, when: STAIN_SKUS } : undefined,
+      minimum: mp ? { sku: mp.sku, unit: mp.unit || 'EA', amount: mp.sell, off: jobMinOff } : undefined,
+      discount: { labor: DS.labPct ? { pct: DS.labPct } : DS.labAsk ? { amt: DS.labAsk } : undefined, material: DS.matPct ? { pct: DS.matPct } : DS.matAsk ? { amt: DS.matAsk } : undefined, why: DS.why || '' }, planPages: plans || 0 };
+  }
   function quoteOf() {
     saveLevelState();
     eachOptRoom(function (r) { var k = OPT_OVR && OPT_OVR.id === r.id ? OPT_OVR.k : (r.optDef || 0); r.products = r.opts[k].products; });
     var Q;
     try { Q = quoteCore(); } finally { eachOptRoom(function (r) { r.products = r.opts[r.optCur || 0].products; }); }
     if (!OPT_OVR) {
-      Q.options = [];
+      Q.options = []; Q.allFloors = [Q.floors];
       eachOptRoom(function (r, lv) {
         var base = Q.total + (Q.hourLo || 0), list = r.opts.map(function (o, k) {
-          function roomLines(QQ) { return QQ.lines.filter(function (l) { return !l.box_rounding && l.level === lv.name && l.room === r.name; }).map(function (l) { return { sku: l.sku, description: l.description || '', quantity: +(+l.quantity || 0).toFixed(2), unit: l.unit || '', price: Math.round((+l.price || 0) * 100) / 100, type: l.cat || '' }; }); }   // the room's own lines under this option, for the Hub's client options page
+          function roomLines(QQ) { return QQ.lines.filter(function (l) { return !l.box_rounding && l.level === lv.name && l.room === r.name; }).map(function (l) { return Object.assign({ sku: l.sku + (l.part ? ' (' + l.part + ')' : ''), description: l.description || '', quantity: +(+l.quantity || 0).toFixed(2), unit: l.unit || '', price: Math.round((+l.price || 0) * 100) / 100, type: l.allowance ? 'allowance' : (l.cat || ''), step: l.step || '', coats: l.coats || undefined }, pricingOf(l)); }); }   // the room's own lines under this option, for the Hub's client options page
           if (k === (r.optDef || 0)) return { name: o.name, k: k, isDefault: true, total: base, diff: 0, lines: roomLines(Q) };
           OPT_OVR = { id: r.id, k: k }; var t, ol = [];
-          var ow = []; try { var Qk = quoteOf(); t = Qk.total + (Qk.hourLo || 0); ol = roomLines(Qk); Qk.levels.forEach(function (L) { L.rooms.forEach(function (R) { if (R.name === r.name && L.name === lv.name) ow = R.warns.map(function (w) { return w.t; }); }); }); } finally { OPT_OVR = null; }
+          var ow = []; try { var Qk = quoteOf(); t = Qk.total + (Qk.hourLo || 0); ol = roomLines(Qk); Q.allFloors.push(Qk.floors); Qk.levels.forEach(function (L) { L.rooms.forEach(function (R) { if (R.name === r.name && L.name === lv.name) ow = R.warns.map(function (w) { return w.t; }); }); }); } finally { OPT_OVR = null; }
           return { name: o.name, k: k, isDefault: false, total: t, diff: Math.round((t - base) * 100) / 100, warns: ow, lines: ol };
         });
         Q.options.push({ level: lv.name, room: r.name, roomId: r.id, options: list });
@@ -4741,7 +4756,7 @@
             F.net += c.net; F.withWaste += c.qty; R.floor += c.net * (1 + c.waste / 100) * p.sell;
           } else if (c.hourly) { Q.hourLo += c.amount; Q.hourHi += c.amountHi; R.hourLo += c.amount; R.hourHi += c.amountHi; Q.cost += c.mid * (p.cost || 0); }
           else { Q.cost += c.qty * c.costU; R.total += c.amount; }
-          Q.lines.push({ level: lv.name, room: r.name, stairs: '', step: groupName(groupKey(ln)), side: sideOf(p), sku: p.pendingName || p.sku, description: clientDesc(p, ln), quantity: +(c.hourly ? c.mid : c.qty).toFixed(2), unit: p.unit,
+          Q.lines.push({ level: lv.name, room: r.name, stairs: '', step: groupName(groupKey(ln)), sand: lineStage(ln) === 'sanding' && p.unit === 'SF' ? c.qty : undefined, floor_sku: isFlooring(p) ? p.sku : undefined, floor_qty: isFlooring(p) ? c.qty : undefined, side: sideOf(p), sku: p.pendingName || p.sku, description: clientDesc(p, ln), quantity: +(c.hourly ? c.mid : c.qty).toFixed(2), unit: p.unit,
             price: c.price, labor_price: c.laborU || undefined, coats: c.coats, amount: +(isFlooring(p) ? c.net * (1 + c.waste / 100) * p.sell : c.amount).toFixed(2), allowance: c.hourly || undefined, hours_low: c.hourly ? c.lo : undefined, hours_high: c.hourly ? c.hi : undefined,
             part: ln.part !== 'room' ? ln.part : undefined, waste_pct: isFlooring(p) ? c.waste : undefined, net_sqft: isFlooring(p) ? +c.net.toFixed(2) : undefined, not_in_app_yet: p.pending || undefined, cat: p.category || 'material' });
         });
@@ -4751,7 +4766,6 @@
     });
     var jobLines = jobItems.map(function (j) { var p = CATMAP[j.sku]; return p ? { ln: { sku: j.sku, qty: j.qty, manual: true, part: 'room', stage: null, job: true }, c: { p: p, qty: j.qty, net: j.qty, waste: 0, hourly: false, lo: 0, hi: 0, amount: j.qty * p.sell, amountHi: j.qty * p.sell, price: p.sell, costU: p.cost || 0, laborU: p.category === 'labor' ? p.sell : p.category === 'both' ? (+p.laborPart || 0) : 0, warn: [] } } : null; }).filter(Boolean);
     Q.autoFreight = autoFreight(Q.floors);              // freight a flooring product brings with it (set on its product page)
-    var SAMPLE_SKU = 'Stain samples on floor, set of 3', STAIN_SKUS = ['Stain Duraseal colors'];   // stain anywhere on the job adds one samples line to the whole job
     var sp = CATMAP[SAMPLE_SKU];
     if (sp && Q.lines.some(function (l) { return STAIN_SKUS.indexOf(l.sku) >= 0; }) && !jobItems.some(function (j) { return j.sku === SAMPLE_SKU; }))
       jobLines.push({ ln: { sku: SAMPLE_SKU, qty: 1, manual: true, part: 'room', stage: null, job: true, auto: 'Stain on this job' }, c: { p: sp, qty: 1, net: 1, waste: 0, hourly: false, lo: 0, hi: 0, amount: sp.sell, amountHi: sp.sell, price: sp.sell, costU: sp.cost || 0, laborU: sp.category === 'labor' ? sp.sell : 0, warn: [] } });
@@ -4759,7 +4773,7 @@
     if (jobLines.length) {                               // whole-job items: their own heading, listed after the rooms
       var JR = { name: 'Whole job', color: '#8a8a84', lines: jobLines, total: 0, floor: 0, hourLo: 0, hourHi: 0, area: 0, warns: [] };
       jobLines.forEach(function (x) { var p = x.c.p; Q.cost += x.c.qty * (p.cost || 0); JR.total += x.c.amount;
-        Q.lines.push({ level: '', room: 'Whole job', stairs: '', step: isSub(p) ? 'Subcontracted services' : isFreight(p) ? 'Freight and delivery' : isMatLine(p) ? groupName('m:' + matGroupOf(p)) : STAGE_NAME[stageOf(p)], side: sideOf(p), sku: p.pendingName || p.sku, description: clientDesc(p, x.ln), quantity: +x.c.qty.toFixed(2), unit: p.unit, price: p.sell, labor_price: x.c.laborU || undefined, amount: +x.c.amount.toFixed(2), cat: p.category || 'material' }); });
+        Q.lines.push({ level: '', room: 'Whole job', stairs: '', auto: x.ln.auto ? 1 : undefined, step: isSub(p) ? 'Subcontracted services' : isFreight(p) ? 'Freight and delivery' : isMatLine(p) ? groupName('m:' + matGroupOf(p)) : STAGE_NAME[stageOf(p)], side: sideOf(p), sku: p.pendingName || p.sku, description: clientDesc(p, x.ln), quantity: +x.c.qty.toFixed(2), unit: p.unit, price: p.sell, labor_price: x.c.laborU || undefined, amount: +x.c.amount.toFixed(2), cat: p.category || 'material' }); });
       jobItems.forEach(function (j) { if (!CATMAP[j.sku]) JR.warns.push({ t: j.sku + ': not in the loaded catalog.' }); });
       Q.levels.push({ name: '', rooms: [JR], total: JR.total, job: true });
     }
@@ -4787,9 +4801,11 @@
     var lp = l.labor_price !== undefined ? +l.labor_price : (l.cat === 'labor' ? +l.price : 0);
     return Math.min(Math.round(+(+l.quantity || 0).toFixed(2) * lp * 100) / 100, Math.round(+(+l.quantity || 0).toFixed(2) * (+l.price || 0) * 100) / 100);
   }
+  var SAMPLE_SKU = 'Stain samples on floor, set of 3', STAIN_SKUS = ['Stain Duraseal colors'];   // stain anywhere on the job adds one samples line to the whole job
   var MIN_SKU = 'Minimum sanding charge, 2 people, 2 days, 300 sq ft and under', jobMinOff = false;
   function applyMinimum(Q) {                             // sand-and-finish job: labor is the higher of the itemized labor and the minimum
     Q.minimum = null;
+    Q.lines.forEach(function (l) { l.full_price = l.price; l.full_labor = l.allowance ? +l.price : l.labor_price !== undefined ? +l.labor_price : (l.cat === 'labor' ? +l.price : 0); });   // what the line costs before a minimum: the Hub re-prices the client's own choices from these
     var mp = CATMAP[MIN_SKU]; if (!mp) return;
     var sandSf = 0;
     Q.levels.forEach(function (L) { L.rooms.forEach(function (R) { R.lines.forEach(function (x) { if (lineStage(x.ln) === 'sanding' && x.c.p && x.c.p.unit === 'SF') sandSf += x.c.qty; }); }); });
@@ -6174,16 +6190,16 @@
     var flBox = mk('div', { style: 'display:flex;flex-direction:column;gap:6px' }); bx.appendChild(flBox);
     var keep = bx; bx = flBox;
     var sp = mk('input', { type: 'text', placeholder: 'e.g. White oak' }); fld('Species', sp); var wd = num('inches, e.g. 3.25'); fld('Width', wd);
-    var fin = sel([['Unfinished', 'Unfinished'], ['Prefinished', 'Prefinished']]); fld('Finish', fin); var con = sel([['Solid', 'Solid'], ['Engineered', 'Engineered']]); fld('Construction', con); var thk = mk('input', { type: 'text', inputmode: 'decimal', placeholder: 'inches, e.g. 3/4' }); fld('Thickness', thk);
+    var fin = sel([['Unfinished', 'Unfinished'], ['Prefinished', 'Prefinished']]); fld('Finish', fin); var shn = sel([['', 'Not set'], ['Extra matte', 'Extra matte'], ['Matte', 'Matte'], ['Satin', 'Satin'], ['Semi-gloss', 'Semi-gloss'], ['Gloss', 'Gloss']]), shnRow = fld('Sheen', shn); var con = sel([['Solid', 'Solid'], ['Engineered', 'Engineered']]); fld('Construction', con); var thk = mk('input', { type: 'text', inputmode: 'decimal', placeholder: 'inches, e.g. 3/4' }); fld('Thickness', thk);
     var bxt = sel([['bundle', 'bundle'], ['Carton', 'carton'], ['Box', 'box']]); fld('Comes in', bxt); var upb = num('sq ft per bundle/box'); fld('Sq ft each', upb);
     bx = keep;
     var msg = mk('div', { 'class': 'caption' }); bx.appendChild(msg);
     var br = mk('div', { 'class': 'row', style: 'gap:6px' }), ok = mk('button', { 'class': 'primary' }), no = mk('button'); ok.textContent = 'Save and add'; no.textContent = 'Cancel'; br.appendChild(ok); br.appendChild(no); bx.appendChild(br);
     function upd() {
       var t = type.value; wtRow.style.display = t === 'labor' || t === 'both' ? '' : 'none'; mgRow.style.display = t === 'material' ? '' : 'none'; lpRow.style.display = t === 'both' ? '' : 'none';
-      var f = isFl(); if (f) unit.value = 'SF'; unit.disabled = f; flBox.style.display = f ? '' : 'none';   // flooring is always sold by the sq ft
+      var f = isFl(); if (f) unit.value = 'SF'; unit.disabled = f; flBox.style.display = f ? '' : 'none'; shnRow.style.display = fin.value === 'Prefinished' ? '' : 'none';   // factory finish comes with its sheen; flooring is always sold by the sq ft
     }
-    [type, unit, mg].forEach(function (x) { x.addEventListener('change', upd); }); upd();
+    [type, unit, mg, fin].forEach(function (x) { x.addEventListener('change', upd); }); upd();
     ok.addEventListener('click', function () {
       var nm = name.value.trim(), sv = parseFloat(sell.value), cv = cost.value.trim() === '' ? 0 : parseFloat(cost.value), t = type.value;
       if (!nm) { msg.textContent = 'Give it a name.'; name.focus(); return; }
@@ -6202,6 +6218,7 @@
         if (!sp.value.trim() || !(w > 0) || !(u > 0)) { msg.textContent = 'Flooring needs species, width and sq ft per ' + bxt.value.toLowerCase() + '.'; return; }
         var tk = parseThick(thk.value); if (thk.value.trim() && !tk) { msg.textContent = 'Thickness in inches, like 3/4 or 0.75 (or leave it empty).'; thk.focus(); return; }
         if (tk) p.thick = tk;
+        if (fin.value === 'Prefinished' && shn.value) { p.sheen = shn.value; p.desc = shn.value + ' sheen'; }   // the sheen prints on the estimate line
         p.sheet = 'Wood'; p.species = sp.value.trim(); p.width = w; p.finish = fin.value; p.construction = con.value; p.box = bxt.value; p.upb = u; p.materialGroup = p.materialGroup || 'Flooring';
       }
       var list = newProds(); list.push(p); try { localStorage.setItem('aahNewProducts', JSON.stringify(list)); } catch (e) { /* kept for this session only */ }
@@ -6274,7 +6291,7 @@
     if (!(v > 0)) { if (m) m.textContent = 'Type a dollar amount like $500 or a percent like 10%.'; return { amt: 0, label: '' }; }
     var amt = pct ? lab * Math.min(v, 100) / 100 : v; amt = Math.round(Math.min(amt, lab) * 100) / 100;
     if (m) m.textContent = !pct && v > lab ? 'Capped at the labor total, ' + money(lab) + '.' : '';
-    return { amt: amt, label: 'Discount' + (pct ? ' ' + (+v.toFixed(2)) + '% of labor' : ' on labor') + (why ? ' (' + why + ')' : ''), pct: pct ? v : null };
+    return { amt: amt, label: 'Discount' + (pct ? ' ' + (+v.toFixed(2)) + '% of labor' : ' on labor') + (why ? ' (' + why + ')' : ''), pct: pct ? v : null, ask: v };
   }
   function materialDiscount(mat) {                       // material discount: "$200", "200" or "5%"; never more than the material
     var raw = ((el('pdfMatDisc') || {}).value || '').trim(), m = el('pdfMatDiscMsg');
@@ -6283,14 +6300,14 @@
     if (!(v > 0)) { if (m) m.textContent = 'Type a dollar amount like $200 or a percent like 5%.'; return { amt: 0 }; }
     var amt = pct ? mat * Math.min(v, 100) / 100 : v; amt = Math.round(Math.min(amt, mat) * 100) / 100;
     if (m) m.textContent = !pct && v > mat ? 'Capped at the material total, ' + money(mat) + '.' : '';
-    return { amt: amt, pct: pct ? v : null };
+    return { amt: amt, pct: pct ? v : null, ask: v };
   }
   function allDiscounts(lab, mat) {                      // labor and material discounts as one "Discount" line (the Hub reads one discount); the material part lowers the taxed amount
     var L = laborDiscount(lab), Mt = materialDiscount(mat), why = ((el('pdfDiscWhy') || {}).value || '').trim(), parts = [];
     if (L.amt > 0) parts.push(L.pct ? (+L.pct.toFixed(2)) + '% of labor' : 'labor ' + money(L.amt));
     if (Mt.amt > 0) parts.push(Mt.pct ? (+Mt.pct.toFixed(2)) + '% of material' : 'material ' + money(Mt.amt));
     var amt = Math.round((L.amt + Mt.amt) * 100) / 100;
-    return { amt: amt, lab: L.amt, mat: Mt.amt, label: amt > 0 ? 'Discount' + (parts.length ? ': ' + parts.join(', ') : '') + (why ? ' (' + why + ')' : '') : '' };
+    return { amt: amt, lab: L.amt, mat: Mt.amt, labPct: L.pct || 0, labAsk: L.ask || 0, matPct: Mt.pct || 0, matAsk: Mt.ask || 0, why: why, label: amt > 0 ? 'Discount' + (parts.length ? ': ' + parts.join(', ') : '') + (why ? ' (' + why + ')' : '') : '' };
   }
   // Client-view pictures of each level for the PDF: drawn off screen, with the plan image hidden and nothing selected; everything is put back after.
   function planShots() {
@@ -6356,7 +6373,7 @@
         var desc = l.description || '';
         if (l.allowance) desc = (desc ? desc + '. ' : '') + (l.hours_low === l.hours_high ? l.hours_low + ' estimated hours, included in this estimate' : l.hours_low + ' to ' + l.hours_high + ' estimated hours; ' + (+l.quantity) + ' hours included in this estimate') + '. Actual hours may vary';
         if (l.waste_pct !== undefined && !l.box_rounding) desc = (desc ? desc + '. ' : '') + (+l.net_sqft).toFixed(1) + ' sq ft net + ' + l.waste_pct + ' pct waste';
-        M.items.push({ room: g.room || 'Room', level: g.level || '', sku: l.sku + (l.part ? ' (' + l.part + ')' : ''), description: desc, quantity: qty, unit: l.unit || '', price: r2(l.price), amount: amt, type: l.allowance ? 'allowance' : (l.cat || ''), step: l.step || '', coats: l.coats || undefined });
+        M.items.push({ room: g.room || 'Room', level: g.level || '', sku: l.sku + (l.part ? ' (' + l.part + ')' : ''), description: desc, quantity: qty, unit: l.unit || '', price: r2(l.price), amount: amt, type: l.allowance ? 'allowance' : (l.cat || ''), step: l.step || '', coats: l.coats || undefined, pricing: pricingOf(l) });
         M.rows.push({ t: 'item', item: l.sku + (l.part ? ' (' + l.part + ')' : ''), desc: desc, qty: l.unit === 'EA' || l.unit === 'HR' ? String(+qty.toFixed(2)) : qty.toFixed(2), unit: l.unit || '', price: money(r2(l.price)), amount: money(amt), color: gc });
       });
       if (!isFl && noteOf[g.key] && !noteDone[g.key]) { noteDone[g.key] = 1; M.rows.push({ t: 'note', lines: noteOf[g.key], color: gc }); }
@@ -6382,7 +6399,7 @@
     M.rows.push({ t: 'tot', label: 'Tax ' + taxPct + '%', amount: money(tax) });
     M.rows.push({ t: 'tot', label: 'Total', amount: money(r2(mat + lab + frt + subc - DS.amt + tax)) });
     M.totals = { lines: grand, material: mat, labor: lab, freight: frt, subcontracted: subc, discount: r2(DS.amt), discountLabel: DS.amt > 0 ? DS.label : '', boxRounding: r2(M.round || 0), taxPct: taxPct, tax: tax, total: r2(mat + lab + frt + subc - DS.amt + tax) };
-    M.optionsData = Q.options || []; M.notesByRoom = noteOf;
+    M.optionsData = Q.options || []; M.notesByRoom = noteOf; M.pricing = hubPricing(Q, DS, 0);
     return M;
   }
   var HELV = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
@@ -6612,7 +6629,7 @@
     var data = {
       format: 'aah-hub-estimate', version: 1, madeAt: new Date().toISOString(), tool: 'AAH Floorplan',
       customer: { name: M.cust, address: M.addr, phone: M.phone, email: M.email }, title: M.title,
-      lineItems: M.items, totals: M.totals, rooms: rooms,
+      lineItems: M.items, totals: M.totals, rooms: rooms, pricing: Object.assign({}, M.pricing, { planPages: (M.plans || []).length }),
       options: M.optionsData.map(function (O) { return { level: O.level, room: O.room, options: O.options.map(function (o) { return { name: o.name, isDefault: !!o.isDefault, total: Math.round(o.total * 100) / 100, diff: o.diff, warns: o.warns || [], lines: o.lines || [] }; }) }; }),
       otherNotes: M.orphanNotes || [],
       pdf: { name: pdfFileName(M), base64: btoa(bin) }
